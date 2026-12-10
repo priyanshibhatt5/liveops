@@ -9,9 +9,9 @@ interface DependencyGraphProps {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  HEALTHY: '#16a34a',
-  DEGRADED: '#ca8a04',
-  DOWN: '#dc2626',
+  HEALTHY: '#22c55e',
+  DEGRADED: '#f59e0b',
+  DOWN: '#ec2770',
   UNKNOWN: '#64748b',
 };
 
@@ -68,7 +68,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             orient="auto"
             markerUnits="strokeWidth"
           >
-            <path d="M0,0 L0,6 L7,3 z" fill="#94a3b8" />
+            <path d="M0,0 L0,6 L7,3 z" fill="#6b7280" />
           </marker>
           <marker
             id="dep-arrow-impact"
@@ -79,7 +79,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             orient="auto"
             markerUnits="strokeWidth"
           >
-            <path d="M0,0 L0,6 L7,3 z" fill="#ea580c" />
+            <path d="M0,0 L0,6 L7,3 z" fill="#ec2770" />
           </marker>
         </defs>
 
@@ -99,8 +99,8 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               y1={from.y}
               x2={to.x}
               y2={to.y}
-              stroke={isImpacted ? '#ea580c' : '#cbd5e1'}
-              strokeWidth={isImpacted ? 2.4 : 1.6}
+              stroke={isImpacted ? '#ec2770' : '#4b5563'}
+              strokeWidth={isImpacted ? 2.4 : 1.5}
               markerEnd={isImpacted ? 'url(#dep-arrow-impact)' : 'url(#dep-arrow)'}
             />
           );
@@ -112,9 +112,9 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           const isRoot = blastRadius?.rootServiceId === svc.id;
           const isImpacted = impactedSet.has(svc.id);
           const stroke = isRoot
-            ? '#dc2626'
+            ? '#ec2770'
             : isImpacted
-            ? '#ea580c'
+            ? '#4f5dff'
             : STATUS_COLOR[svc.currentStatus] ?? '#64748b';
           return (
             <g
@@ -125,7 +125,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             >
               <circle
                 r={isRoot || isImpacted ? 22 : 18}
-                fill="#ffffff"
+                fill="#1f2026"
                 stroke={stroke}
                 strokeWidth={isRoot ? 3.5 : 2.5}
               />
@@ -133,7 +133,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               <text
                 y={34}
                 textAnchor="middle"
-                fill="#0f172a"
+                fill="#f4f4f6"
                 fontSize="11"
                 fontWeight="600"
               >

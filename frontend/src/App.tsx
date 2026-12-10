@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   BarChart3,
   Bell,
   BellRing,
@@ -14,8 +13,8 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Send,
-  Server,
   Shield,
   Trash2,
   Users,
@@ -26,6 +25,7 @@ import { api } from './api';
 import { createLiveOpsStompClient } from './ws';
 import { DependencyGraph } from './components/DependencyGraph';
 import { IncidentReplay } from './components/IncidentReplay';
+import { OverviewBento } from './components/OverviewBento';
 import type {
   AnalyticsView,
   AuthResponse,
@@ -85,8 +85,10 @@ export default function App() {
 
   // Workspace data
   const [activeTab, setActiveTab] = useState<
-    'incidents' | 'services' | 'topology' | 'runbooks' | 'analytics' | 'team'
-  >('incidents');
+    'overview' | 'incidents' | 'services' | 'topology' | 'runbooks' | 'analytics' | 'team'
+  >('overview');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [services, setServices] = useState<ServiceView[]>([]);
   const [incidents, setIncidents] = useState<IncidentView[]>([]);
   const [members, setMembers] = useState<UserView[]>([]);
@@ -517,10 +519,16 @@ export default function App() {
 
   const filteredIncidents = useMemo(
     () =>
-      statusFilter === 'ALL'
-        ? incidents
-        : incidents.filter((i) => i.status === statusFilter),
-    [incidents, statusFilter]
+      incidents.filter((i) => {
+        const statusOk = statusFilter === 'ALL' || i.status === statusFilter;
+        const q = searchQuery.trim().toLowerCase();
+        const queryOk =
+          !q ||
+          i.title.toLowerCase().includes(q) ||
+          (i.serviceName?.toLowerCase().includes(q) ?? false);
+        return statusOk && queryOk;
+      }),
+    [incidents, statusFilter, searchQuery]
   );
 
   const selectedIncident = useMemo(
@@ -649,77 +657,114 @@ export default function App() {
     );
   }
 
+  const userInitials = user.fullName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand-row">
+        <div className="brand-row" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('overview')}>
           <span className="brand-dot" />
           <span>LiveOps</span>
           <span className="pill">{user.tenantName}</span>
         </div>
 
-        <div className="topbar-meta">
+        <nav className="nav-pill-group">
           <button
             type="button"
-            className={`btn btn-sm ${activeTab === 'incidents' ? '' : 'btn-secondary'}`}
+            className={`nav-pill-btn ${activeTab === 'overview' ? 'active' : ''}`}
+            onClick={() => setActiveTab('overview')}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            className={`nav-pill-btn ${activeTab === 'incidents' ? 'active' : ''}`}
             onClick={() => setActiveTab('incidents')}
           >
-            <AlertTriangle size={14} /> Incidents ({kpis.open + kpis.acked})
+            Incidents ({kpis.open + kpis.acked})
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${activeTab === 'services' ? '' : 'btn-secondary'}`}
+            className={`nav-pill-btn ${activeTab === 'services' ? 'active' : ''}`}
             onClick={() => setActiveTab('services')}
           >
-            <Server size={14} /> Services ({services.length})
+            Services ({services.length})
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${activeTab === 'topology' ? '' : 'btn-secondary'}`}
+            className={`nav-pill-btn ${activeTab === 'topology' ? 'active' : ''}`}
             onClick={() => setActiveTab('topology')}
           >
-            <GitBranch size={14} /> SLA & Topology
+            SLA &amp; Topology
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${activeTab === 'runbooks' ? '' : 'btn-secondary'}`}
+            className={`nav-pill-btn ${activeTab === 'runbooks' ? 'active' : ''}`}
             onClick={() => setActiveTab('runbooks')}
           >
-            <BookOpen size={14} /> Runbooks & Alerts
+            Runbooks
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${activeTab === 'analytics' ? '' : 'btn-secondary'}`}
+            className={`nav-pill-btn ${activeTab === 'analytics' ? 'active' : ''}`}
             onClick={() => {
               setActiveTab('analytics');
               if (token) void refreshOpsPanels(token);
             }}
           >
-            <BarChart3 size={14} /> Analytics & Outbox
+            Metrics
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${activeTab === 'team' ? '' : 'btn-secondary'}`}
+            className={`nav-pill-btn ${activeTab === 'team' ? 'active' : ''}`}
             onClick={() => setActiveTab('team')}
           >
-            <Users size={14} /> Team ({onlineResponders.length} online)
+            Teams ({onlineResponders.length})
           </button>
+        </nav>
 
+        <div className="topbar-right">
           <span className={`pill ${wsConnected ? 'pill-live' : 'pill-offline'}`}>
-            {wsConnected ? <Wifi size={13} /> : <WifiOff size={13} />}
-            {wsConnected ? 'STOMP LIVE' : 'RECONNECTING'}
-          </span>
-
-          <span className="pill">
-            <Shield size={13} /> {user.fullName} · {user.role}
+            {wsConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
+            {wsConnected ? 'LIVE' : 'OFFLINE'}
           </span>
 
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="icon-circle-btn"
+            title="Search incidents"
+            onClick={() => {
+              setSearchOpen((v) => !v);
+              setActiveTab('incidents');
+            }}
+          >
+            <Search size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-circle-btn"
+            title="Notifications & Runbooks"
+            onClick={() => setActiveTab('runbooks')}
+          >
+            <Bell size={15} />
+          </button>
+
+          <div className="avatar-circle" title={`${user.fullName} (${user.role})`}>
+            {userInitials}
+          </div>
+
+          <button
+            type="button"
+            className="icon-circle-btn"
+            title="Sign out"
             onClick={handleLogout}
           >
-            <LogOut size={14} /> Sign out
+            <LogOut size={15} />
           </button>
         </div>
       </header>
@@ -727,32 +772,54 @@ export default function App() {
       <main className="main-content">
         {error && <div className="error-banner">{error}</div>}
 
-        <section className="kpi-grid">
-          <div className="kpi-card">
-            <div className="kpi-label">Open Incidents</div>
-            <div className="kpi-value" style={{ color: '#dc2626' }}>{kpis.open}</div>
+        {searchOpen && (
+          <div style={{ display: 'flex', gap: 10 }}>
+            <input
+              className="input"
+              placeholder="Search incidents by title or service..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(false);
+              }}
+            >
+              Clear
+            </button>
           </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Acknowledged</div>
-            <div className="kpi-value" style={{ color: '#ca8a04' }}>{kpis.acked}</div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Critical Active</div>
-            <div className="kpi-value" style={{ color: '#b91c1c' }}>{kpis.criticalActive}</div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">Healthy Services</div>
-            <div className="kpi-value" style={{ color: '#16a34a' }}>
-              {kpis.healthyServices} / {services.length}
-            </div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-label">SLA Compliance</div>
-            <div className="kpi-value" style={{ color: '#2563eb' }}>
-              {analytics ? `${analytics.slaCompliancePercent}%` : '100%'}
-            </div>
-          </div>
-        </section>
+        )}
+
+        {activeTab === 'overview' && (
+          <OverviewBento
+            user={user}
+            incidents={incidents}
+            services={services}
+            analytics={analytics}
+            members={members}
+            outboxEvents={outboxEvents}
+            runbooks={runbooks}
+            onNavigate={setActiveTab}
+            onSelectIncident={(id) => setSelectedIncidentId(id)}
+            onQuickDeclare={async (title) => {
+              if (!token) return;
+              try {
+                const created = await api.createIncident(token, {
+                  title,
+                  severity: 'HIGH',
+                });
+                setSelectedIncidentId(created.id);
+                setActiveTab('incidents');
+                void refreshOpsPanels(token);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to create incident');
+              }
+            }}
+          />
+        )}
 
         {activeTab === 'incidents' && (
           <section className="workspace-grid">
@@ -1650,13 +1717,13 @@ export default function App() {
                 </div>
                 <div className="kpi-card">
                   <div className="kpi-label">Health Check Uptime</div>
-                  <div className="kpi-value" style={{ color: '#16a34a' }}>
+                  <div className="kpi-value" style={{ color: '#22c55e' }}>
                     {analytics.healthCheckUptimePercent}%
                   </div>
                 </div>
                 <div className="kpi-card">
                   <div className="kpi-label">Duplicate Alerts Collapsed</div>
-                  <div className="kpi-value" style={{ color: '#2563eb' }}>
+                  <div className="kpi-value" style={{ color: '#4f5dff' }}>
                     {analytics.deduplicatedAlertsSaved}
                   </div>
                 </div>
