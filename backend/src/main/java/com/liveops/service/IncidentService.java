@@ -6,7 +6,6 @@ import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.web.dto.IncidentDtos.*;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +32,8 @@ public class IncidentService {
     private final EscalationPolicyRepository policyRepository;
     private final NotificationLogRepository notificationRepository;
     private final OutboxService outboxService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final NotificationDispatchService notificationDispatchService;
+    private final RealtimeBroadcaster broadcaster;
     private final Counter incidentsCreatedCounter;
     private final Counter alertsDeduplicatedCounter;
     private final Counter slaBreachesCounter;
@@ -47,7 +47,8 @@ public class IncidentService {
             EscalationPolicyRepository policyRepository,
             NotificationLogRepository notificationRepository,
             OutboxService outboxService,
-            SimpMessagingTemplate messagingTemplate,
+            NotificationDispatchService notificationDispatchService,
+            RealtimeBroadcaster broadcaster,
             MeterRegistry meterRegistry
     ) {
         this.incidentRepository = incidentRepository;
@@ -57,7 +58,8 @@ public class IncidentService {
         this.policyRepository = policyRepository;
         this.notificationRepository = notificationRepository;
         this.outboxService = outboxService;
-        this.messagingTemplate = messagingTemplate;
+        this.notificationDispatchService = notificationDispatchService;
+        this.broadcaster = broadcaster;
         this.incidentsCreatedCounter = Counter.builder("liveops.incidents.created")
                 .description("Total incidents created")
                 .register(meterRegistry);
@@ -156,6 +158,7 @@ public class IncidentService {
                 INCIDENTS_TOPIC,
                 incident.getTitle()
         );
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_CREATED");
 
         IncidentView view = toView(incident);
         broadcastIncidentUpdate("INCIDENT_CREATED", view, toEventView(event));
@@ -339,7 +342,7 @@ public class IncidentService {
         );
 
         IncidentEventView eventView = toEventView(event);
-        messagingTemplate.convertAndSend(
+        broadcaster.broadcast(
                 "/topic/tenants/" + actor.tenantId() + "/incidents/" + incident.getId() + "/chat",
                 eventView
         );
@@ -405,6 +408,7 @@ public class IncidentService {
                 escalationDetail,
                 now
         ));
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_ESCALATED");
 
         broadcastIncidentUpdate("INCIDENT_UPDATED", toView(incident), toEventView(event));
     }
@@ -518,6 +522,7 @@ public class IncidentService {
                 INCIDENTS_TOPIC,
                 title
         );
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_CREATED");
 
         IncidentView view = toView(incident);
         broadcastIncidentUpdate("INCIDENT_CREATED", view, toEventView(event));
@@ -610,7 +615,7 @@ public class IncidentService {
     }
 
     private void broadcastIncidentUpdate(String action, IncidentView incident, IncidentEventView latestEvent) {
-        messagingTemplate.convertAndSend(
+        broadcaster.broadcast(
                 "/topic/tenants/" + incident.tenantId() + "/incidents",
                 new RealtimeIncidentMessage(action, incident, latestEvent)
         );

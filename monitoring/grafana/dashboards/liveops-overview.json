@@ -1,0 +1,69 @@
+{
+  "title": "LiveOps Operations Overview",
+  "uid": "liveops-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Incidents Created",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(liveops_incidents_created_total)", "legendFormat": "Created" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Alerts Deduplicated",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        { "expr": "sum(liveops_alerts_deduplicated_total)", "legendFormat": "Deduplicated" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Outbox Events Published",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "sum(liveops_outbox_published_total)", "legendFormat": "Published" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "SLA Breaches & Escalations",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        { "expr": "sum(liveops_sla_breaches_total)", "legendFormat": "Breaches" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Health Check Probe Latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        {
+          "expr": "rate(liveops_healthcheck_latency_seconds_sum[1m]) / rate(liveops_healthcheck_latency_seconds_count[1m]) * 1000",
+          "legendFormat": "Avg Latency (ms)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "HTTP Request Rate (Spring Boot)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count[1m])) by (uri)",
+          "legendFormat": "{{uri}}"
+        }
+      ]
+    }
+  ]
+}

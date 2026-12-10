@@ -45,6 +45,12 @@ public class MonitoredService {
     @Column(nullable = false)
     private boolean enabled;
 
+    @Column(name = "github_repo", length = 160)
+    private String githubRepo;
+
+    @Column(name = "github_webhook_secret", length = 160)
+    private String githubWebhookSecret;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -86,6 +92,8 @@ public class MonitoredService {
     public Instant getLastCheckedAt() { return lastCheckedAt; }
     public String getLastError() { return lastError; }
     public boolean isEnabled() { return enabled; }
+    public String getGithubRepo() { return githubRepo; }
+    public String getGithubWebhookSecret() { return githubWebhookSecret; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setName(String name) { this.name = name; }
@@ -93,6 +101,8 @@ public class MonitoredService {
     public void setCheckIntervalSeconds(int checkIntervalSeconds) { this.checkIntervalSeconds = checkIntervalSeconds; }
     public void setFailureThreshold(int failureThreshold) { this.failureThreshold = failureThreshold; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public void setGithubRepo(String githubRepo) { this.githubRepo = githubRepo; }
+    public void setGithubWebhookSecret(String githubWebhookSecret) { this.githubWebhookSecret = githubWebhookSecret; }
 
     public void recordHealthy(Instant checkedAt) {
         this.consecutiveFailures = 0;

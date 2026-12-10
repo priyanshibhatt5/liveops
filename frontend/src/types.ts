@@ -42,6 +42,7 @@ export interface ServiceView {
   lastCheckedAt: string | null;
   lastError: string | null;
   enabled: boolean;
+  githubRepo: string | null;
   createdAt: string;
 }
 
@@ -122,6 +123,7 @@ export interface EscalationPolicyView {
   escalateToName: string | null;
   webhookUrl: string | null;
   enabled: boolean;
+  githubRepo: string | null;
   createdAt: string;
 }
 
@@ -164,3 +166,47 @@ export interface OnlineResponderView {
   role: string;
   lastSeenAt: string;
 }
+
+export interface GitHubActivityView {
+  id: string;
+  serviceId: string;
+  eventType: string;
+  repoName: string;
+  actor: string;
+  title: string;
+  refOrSha: string | null;
+  url: string | null;
+  occurredAt: string;
+}
+
+export interface RunbookView {
+  id: string;
+  serviceId: string | null;
+  serviceName: string | null;
+  title: string;
+  markdownSteps: string;
+  actionLabel: string | null;
+  actionWebhookUrl: string | null;
+  createdAt: string;
+}
+
+export interface NotificationChannelView {
+  id: string;
+  name: string;
+  channelType: 'WEBHOOK' | 'SLACK' | 'EMAIL';
+  target: string;
+  minSeverity: IncidentSeverity;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface NotificationLogView {
+  id: string;
+  incidentId: string;
+  channel: string;
+  target: string;
+  status: string;
+  detail: string | null;
+  createdAt: string;
+}
+

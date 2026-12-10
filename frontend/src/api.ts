@@ -3,14 +3,18 @@ import type {
   AuthResponse,
   BlastRadiusView,
   EscalationPolicyView,
+  GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
   IncidentSeverity,
   IncidentStatus,
   IncidentView,
+  NotificationChannelView,
+  NotificationLogView,
   OnlineResponderView,
   OutboxEventView,
   Role,
+  RunbookView,
   ServiceDependencyView,
   ServiceView,
   UserView,
@@ -88,6 +92,8 @@ export const api = {
       healthUrl: string;
       checkIntervalSeconds: number;
       failureThreshold: number;
+      githubRepo?: string | null;
+      githubWebhookSecret?: string | null;
     }
   ) =>
     request<ServiceView>(
@@ -241,4 +247,83 @@ export const api = {
 
   listOnline: (token: string) =>
     request<OnlineResponderView[]>('/api/presence', {}, token),
+
+  listGithubActivities: (token: string) =>
+    request<GitHubActivityView[]>('/api/github/activities', {}, token),
+
+  simulateGithubPush: (serviceKey: string, repoName: string, actor: string) =>
+    request<GitHubActivityView[]>(`/api/webhooks/github/${serviceKey}`, {
+      method: 'POST',
+      headers: { 'X-GitHub-Event': 'push' },
+      body: JSON.stringify({
+        ref: 'refs/heads/main',
+        repository: { full_name: repoName },
+        pusher: { name: actor },
+        commits: [
+          {
+            id: Math.random().toString(16).slice(2, 10) + 'deadbeef',
+            message: 'deploy: update connection pool and retry config',
+            url: `https://github.com/${repoName}`,
+            author: { name: actor },
+          },
+        ],
+      }),
+    }),
+
+  listRunbooks: (token: string) =>
+    request<RunbookView[]>('/api/runbooks', {}, token),
+
+  createRunbook: (
+    token: string,
+    body: {
+      serviceId?: string | null;
+      title: string;
+      markdownSteps: string;
+      actionLabel?: string | null;
+      actionWebhookUrl?: string | null;
+    }
+  ) =>
+    request<RunbookView>(
+      '/api/runbooks',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  deleteRunbook: (token: string, runbookId: string) =>
+    request<void>(`/api/runbooks/${runbookId}`, { method: 'DELETE' }, token),
+
+  executeRunbook: (token: string, runbookId: string, incidentId: string) =>
+    request<NotificationLogView>(
+      `/api/runbooks/${runbookId}/execute`,
+      { method: 'POST', body: JSON.stringify({ incidentId }) },
+      token
+    ),
+
+  listNotificationChannels: (token: string) =>
+    request<NotificationChannelView[]>('/api/notification-channels', {}, token),
+
+  createNotificationChannel: (
+    token: string,
+    body: {
+      name: string;
+      channelType: 'WEBHOOK' | 'SLACK' | 'EMAIL';
+      target: string;
+      minSeverity: IncidentSeverity;
+    }
+  ) =>
+    request<NotificationChannelView>(
+      '/api/notification-channels',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  toggleNotificationChannel: (token: string, channelId: string, enabled: boolean) =>
+    request<NotificationChannelView>(
+      `/api/notification-channels/${channelId}/toggle?enabled=${enabled}`,
+      { method: 'PATCH' },
+      token
+    ),
+
+  listNotifications: (token: string) =>
+    request<NotificationLogView[]>('/api/notifications', {}, token),
 };

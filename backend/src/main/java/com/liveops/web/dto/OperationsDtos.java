@@ -107,4 +107,54 @@ public final class OperationsDtos {
             String rootServiceName,
             List<ImpactedServiceView> impactedServices
     ) {}
+
+    public record GitHubActivityView(
+            UUID id,
+            UUID serviceId,
+            String eventType,
+            String repoName,
+            String actor,
+            String title,
+            String refOrSha,
+            String url,
+            Instant occurredAt
+    ) {}
+
+    public record CreateRunbookRequest(
+            UUID serviceId,
+            @NotBlank @Size(max = 160) String title,
+            @NotBlank @Size(max = 8000) String markdownSteps,
+            @Size(max = 80) String actionLabel,
+            @Size(max = 500) String actionWebhookUrl
+    ) {}
+
+    public record RunbookView(
+            UUID id,
+            UUID serviceId,
+            String serviceName,
+            String title,
+            String markdownSteps,
+            String actionLabel,
+            String actionWebhookUrl,
+            Instant createdAt
+    ) {}
+
+    public record ExecuteRunbookRequest(UUID incidentId) {}
+
+    public record CreateNotificationChannelRequest(
+            @NotBlank @Size(max = 120) String name,
+            @NotBlank @Size(max = 32) String channelType,
+            @NotBlank @Size(max = 500) String target,
+            @NotNull com.liveops.domain.IncidentSeverity minSeverity
+    ) {}
+
+    public record NotificationChannelView(
+            UUID id,
+            String name,
+            String channelType,
+            String target,
+            com.liveops.domain.IncidentSeverity minSeverity,
+            boolean enabled,
+            Instant createdAt
+    ) {}
 }

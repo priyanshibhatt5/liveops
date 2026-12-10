@@ -7,11 +7,9 @@ import com.liveops.repository.MonitoredServiceRepository;
 import com.liveops.web.dto.ServiceDtos.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,8 +25,8 @@ public class MonitoredServiceService {
     private final MonitoredServiceRepository serviceRepository;
     private final HealthCheckLogRepository logRepository;
     private final IncidentService incidentService;
-    private final SimpMessagingTemplate messagingTemplate;
-    private final AppProperties properties;
+    private final RealtimeBroadcaster broadcaster;
+    private final UrlSecurityValidator urlValidator;
     private final HttpClient httpClient;
     private final Timer probeLatencyTimer;
 
@@ -36,15 +34,15 @@ public class MonitoredServiceService {
             MonitoredServiceRepository serviceRepository,
             HealthCheckLogRepository logRepository,
             IncidentService incidentService,
-            SimpMessagingTemplate messagingTemplate,
-            AppProperties properties,
+            RealtimeBroadcaster broadcaster,
+            UrlSecurityValidator urlValidator,
             MeterRegistry meterRegistry
     ) {
         this.serviceRepository = serviceRepository;
         this.logRepository = logRepository;
         this.incidentService = incidentService;
-        this.messagingTemplate = messagingTemplate;
-        this.properties = properties;
+        this.broadcaster = broadcaster;
+        this.urlValidator = urlValidator;
         this.probeLatencyTimer = Timer.builder("liveops.healthcheck.latency")
                 .description("Latency of HTTP health probes")
                 .register(meterRegistry);
@@ -56,7 +54,7 @@ public class MonitoredServiceService {
 
     @Transactional
     public ServiceView createService(UUID tenantId, CreateServiceRequest request) {
-        validateHealthUrl(request.healthUrl().trim());
+        urlValidator.validateOutboundUrl(request.healthUrl().trim());
 
         String serviceKey = "svc_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         int interval = request.checkIntervalSeconds() != null ? request.checkIntervalSeconds() : 30;
@@ -72,6 +70,12 @@ public class MonitoredServiceService {
                 threshold,
                 Instant.now()
         );
+        if (request.githubRepo() != null && !request.githubRepo().isBlank()) {
+            service.setGithubRepo(request.githubRepo().trim());
+        }
+        if (request.githubWebhookSecret() != null && !request.githubWebhookSecret().isBlank()) {
+            service.setGithubWebhookSecret(request.githubWebhookSecret().trim());
+        }
         serviceRepository.save(service);
         ServiceView view = toView(service);
         broadcastServiceUpdate(view);
@@ -181,39 +185,8 @@ public class MonitoredServiceService {
         return view;
     }
 
-    private void validateHealthUrl(String rawUrl) {
-        URI uri;
-        try {
-            uri = URI.create(rawUrl);
-        } catch (IllegalArgumentException ex) {
-            throw new BadRequestException("Invalid health check URL");
-        }
-        String scheme = uri.getScheme();
-        if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
-            throw new BadRequestException("Health check URL must use http or https");
-        }
-        if (uri.getHost() == null || uri.getHost().isBlank()) {
-            throw new BadRequestException("Health check URL must contain a valid host");
-        }
-        if (!properties.allowPrivateHealthUrls()) {
-            try {
-                InetAddress addr = InetAddress.getByName(uri.getHost());
-                if (addr.isAnyLocalAddress()
-                        || addr.isLoopbackAddress()
-                        || addr.isLinkLocalAddress()
-                        || addr.isSiteLocalAddress()) {
-                    throw new BadRequestException("Private or loopback health check URLs are disabled");
-                }
-            } catch (BadRequestException ex) {
-                throw ex;
-            } catch (Exception ex) {
-                throw new BadRequestException("Unable to resolve health check host");
-            }
-        }
-    }
-
     private void broadcastServiceUpdate(ServiceView view) {
-        messagingTemplate.convertAndSend("/topic/tenants/" + view.tenantId() + "/services", view);
+        broadcaster.broadcast("/topic/tenants/" + view.tenantId() + "/services", view);
     }
 
     private ServiceView toView(MonitoredService service) {
@@ -230,6 +203,7 @@ public class MonitoredServiceService {
                 service.getLastCheckedAt(),
                 service.getLastError(),
                 service.isEnabled(),
+                service.getGithubRepo(),
                 service.getCreatedAt()
         );
     }

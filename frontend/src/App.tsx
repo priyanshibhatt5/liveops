@@ -3,11 +3,15 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bell,
   BellRing,
+  BookOpen,
   CheckCircle2,
   GitBranch,
+  GitCommit,
   LogOut,
   MessageSquare,
+  Play,
   Plus,
   RefreshCw,
   Send,
@@ -20,19 +24,25 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { createLiveOpsStompClient } from './ws';
+import { DependencyGraph } from './components/DependencyGraph';
+import { IncidentReplay } from './components/IncidentReplay';
 import type {
   AnalyticsView,
   AuthResponse,
   BlastRadiusView,
   EscalationPolicyView,
+  GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
   IncidentSeverity,
   IncidentStatus,
   IncidentView,
+  NotificationChannelView,
+  NotificationLogView,
   OnlineResponderView,
   OutboxEventView,
   Role,
+  RunbookView,
   ServiceDependencyView,
   ServiceView,
   UserView,
@@ -75,7 +85,7 @@ export default function App() {
 
   // Workspace data
   const [activeTab, setActiveTab] = useState<
-    'incidents' | 'services' | 'topology' | 'analytics' | 'team'
+    'incidents' | 'services' | 'topology' | 'runbooks' | 'analytics' | 'team'
   >('incidents');
   const [services, setServices] = useState<ServiceView[]>([]);
   const [incidents, setIncidents] = useState<IncidentView[]>([]);
@@ -86,10 +96,15 @@ export default function App() {
   const [outboxEvents, setOutboxEvents] = useState<OutboxEventView[]>([]);
   const [dependencies, setDependencies] = useState<ServiceDependencyView[]>([]);
   const [blastRadius, setBlastRadius] = useState<BlastRadiusView | null>(null);
+  const [githubActivities, setGithubActivities] = useState<GitHubActivityView[]>([]);
+  const [runbooks, setRunbooks] = useState<RunbookView[]>([]);
+  const [channels, setChannels] = useState<NotificationChannelView[]>([]);
+  const [notificationLogs, setNotificationLogs] = useState<NotificationLogView[]>([]);
 
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | 'ALL'>('ALL');
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [incidentEvents, setIncidentEvents] = useState<IncidentEventView[]>([]);
+  const [replayVisibleCount, setReplayVisibleCount] = useState<number | null>(null);
   const [chatText, setChatText] = useState('');
 
   // Service creation & logs
@@ -98,6 +113,8 @@ export default function App() {
   const [svcUrl, setSvcUrl] = useState('http://localhost:8080/actuator/health');
   const [svcInterval, setSvcInterval] = useState(30);
   const [svcThreshold, setSvcThreshold] = useState(2);
+  const [svcRepo, setSvcRepo] = useState('');
+  const [svcGhSecret, setSvcGhSecret] = useState('');
   const [selectedServiceLogs, setSelectedServiceLogs] = useState<{
     serviceName: string;
     logs: HealthCheckLogView[];
@@ -119,6 +136,17 @@ export default function App() {
   const [depSourceId, setDepSourceId] = useState('');
   const [depTargetId, setDepTargetId] = useState('');
 
+  // Runbook & Channel forms
+  const [rbTitle, setRbTitle] = useState('');
+  const [rbServiceId, setRbServiceId] = useState('');
+  const [rbSteps, setRbSteps] = useState('1. Check error logs\n2. Inspect DB connection pool');
+  const [rbActionLabel, setRbActionLabel] = useState('');
+  const [rbActionUrl, setRbActionUrl] = useState('');
+  const [chName, setChName] = useState('On-Call Slack');
+  const [chType, setChType] = useState<'SLACK' | 'WEBHOOK' | 'EMAIL'>('EMAIL');
+  const [chTarget, setChTarget] = useState('oncall@acme.io');
+  const [chSeverity, setChSeverity] = useState<IncidentSeverity>('HIGH');
+
   // Team member creation
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
@@ -129,18 +157,35 @@ export default function App() {
 
   const loadWorkspace = useCallback(async (jwt: string) => {
     try {
-      const [me, svcs, incs, team, stats, pols, deps, outbox, online] =
-        await Promise.all([
-          api.me(jwt),
-          api.listServices(jwt),
-          api.listIncidents(jwt),
-          api.members(jwt),
-          api.analytics(jwt),
-          api.listPolicies(jwt),
-          api.listDependencies(jwt),
-          api.listOutbox(jwt),
-          api.listOnline(jwt),
-        ]);
+      const [
+        me,
+        svcs,
+        incs,
+        team,
+        stats,
+        pols,
+        deps,
+        outbox,
+        online,
+        gh,
+        rbs,
+        chs,
+        nLogs,
+      ] = await Promise.all([
+        api.me(jwt),
+        api.listServices(jwt),
+        api.listIncidents(jwt),
+        api.members(jwt),
+        api.analytics(jwt),
+        api.listPolicies(jwt),
+        api.listDependencies(jwt),
+        api.listOutbox(jwt),
+        api.listOnline(jwt),
+        api.listGithubActivities(jwt),
+        api.listRunbooks(jwt),
+        api.listNotificationChannels(jwt),
+        api.listNotifications(jwt),
+      ]);
       setUser(me);
       setServices(svcs);
       setIncidents(incs);
@@ -150,6 +195,10 @@ export default function App() {
       setDependencies(deps);
       setOutboxEvents(outbox);
       setOnlineResponders(online);
+      setGithubActivities(gh);
+      setRunbooks(rbs);
+      setChannels(chs);
+      setNotificationLogs(nLogs);
       setSelectedIncidentId((prev) => prev ?? incs[0]?.id ?? null);
     } catch (err) {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -161,16 +210,20 @@ export default function App() {
 
   const refreshOpsPanels = useCallback(async (jwt: string) => {
     try {
-      const [stats, outbox, online] = await Promise.all([
+      const [stats, outbox, online, nLogs, gh] = await Promise.all([
         api.analytics(jwt),
         api.listOutbox(jwt),
         api.listOnline(jwt),
+        api.listNotifications(jwt),
+        api.listGithubActivities(jwt),
       ]);
       setAnalytics(stats);
       setOutboxEvents(outbox);
       setOnlineResponders(online);
+      setNotificationLogs(nLogs);
+      setGithubActivities(gh);
     } catch {
-      // ignore transient background refresh error
+      // ignore transient refresh error
     }
   }, []);
 
@@ -290,9 +343,13 @@ export default function App() {
         healthUrl: svcUrl,
         checkIntervalSeconds: svcInterval,
         failureThreshold: svcThreshold,
+        githubRepo: svcRepo || null,
+        githubWebhookSecret: svcGhSecret || null,
       });
       setServices((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
       setSvcName('');
+      setSvcRepo('');
+      setSvcGhSecret('');
       setShowServiceForm(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create service');
@@ -334,6 +391,21 @@ export default function App() {
       if (token) void refreshOpsPanels(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Webhook simulation failed');
+    }
+  };
+
+  const handleSimulateGithubPush = async (service: ServiceView) => {
+    if (!user) return;
+    setError(null);
+    try {
+      const created = await api.simulateGithubPush(
+        service.serviceKey,
+        service.githubRepo || `org/${service.name.toLowerCase().replace(/\s+/g, '-')}`,
+        user.fullName
+      );
+      setGithubActivities((prev) => [...created, ...prev]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'GitHub simulation failed');
     }
   };
 
@@ -386,6 +458,44 @@ export default function App() {
     }
   };
 
+  const handleCreateRunbook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setError(null);
+    try {
+      const created = await api.createRunbook(token, {
+        serviceId: rbServiceId || null,
+        title: rbTitle,
+        markdownSteps: rbSteps,
+        actionLabel: rbActionLabel || null,
+        actionWebhookUrl: rbActionUrl || null,
+      });
+      setRunbooks((prev) => [created, ...prev]);
+      setRbTitle('');
+      setRbActionLabel('');
+      setRbActionUrl('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create runbook');
+    }
+  };
+
+  const handleCreateChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setError(null);
+    try {
+      const created = await api.createNotificationChannel(token, {
+        name: chName,
+        channelType: chType,
+        target: chTarget,
+        minSeverity: chSeverity,
+      });
+      setChannels((prev) => [created, ...prev]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create notification channel');
+    }
+  };
+
   const handleCreateMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
@@ -418,6 +528,26 @@ export default function App() {
     [incidents, selectedIncidentId]
   );
 
+  const visibleEvents = useMemo(
+    () =>
+      replayVisibleCount === null
+        ? incidentEvents
+        : incidentEvents.slice(0, replayVisibleCount),
+    [incidentEvents, replayVisibleCount]
+  );
+
+  const selectedIncidentCommits = useMemo(() => {
+    if (!selectedIncident?.serviceId) return [];
+    return githubActivities.filter((a) => a.serviceId === selectedIncident.serviceId);
+  }, [githubActivities, selectedIncident]);
+
+  const selectedIncidentRunbooks = useMemo(() => {
+    if (!selectedIncident) return [];
+    return runbooks.filter(
+      (r) => r.serviceId === null || r.serviceId === selectedIncident.serviceId
+    );
+  }, [runbooks, selectedIncident]);
+
   const kpis = useMemo(() => {
     const open = incidents.filter((i) => i.status === 'OPEN').length;
     const acked = incidents.filter((i) => i.status === 'ACKNOWLEDGED').length;
@@ -425,8 +555,7 @@ export default function App() {
       (i) => i.status !== 'RESOLVED' && i.severity === 'CRITICAL'
     ).length;
     const healthyServices = services.filter((s) => s.currentStatus === 'HEALTHY').length;
-    const correlatedAlerts = incidents.reduce((sum, i) => sum + i.alertCount, 0);
-    return { open, acked, criticalActive, healthyServices, correlatedAlerts };
+    return { open, acked, criticalActive, healthyServices };
   }, [incidents, services]);
 
   if (!token || !user) {
@@ -550,6 +679,13 @@ export default function App() {
             onClick={() => setActiveTab('topology')}
           >
             <GitBranch size={14} /> SLA & Topology
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeTab === 'runbooks' ? '' : 'btn-secondary'}`}
+            onClick={() => setActiveTab('runbooks')}
+          >
+            <BookOpen size={14} /> Runbooks & Alerts
           </button>
           <button
             type="button"
@@ -798,7 +934,7 @@ export default function App() {
                   )}
 
                   {canMutate && (
-                    <div className="row-between" style={{ marginBottom: 14 }}>
+                    <div className="row-between" style={{ marginBottom: 12 }}>
                       <span className="muted">Assignee</span>
                       <select
                         className="select"
@@ -824,13 +960,68 @@ export default function App() {
                     </div>
                   )}
 
-                  <h3 style={{ fontSize: '0.9rem', marginBottom: 10 }}>
+                  {selectedIncidentCommits.length > 0 && (
+                    <div style={{ marginBottom: 12 }}>
+                      <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                        <GitCommit size={13} style={{ verticalAlign: 'text-bottom' }} /> Recent GitHub Activity ({selectedIncident.serviceName})
+                      </div>
+                      <div className="list">
+                        {selectedIncidentCommits.slice(0, 3).map((gh) => (
+                          <div key={gh.id} className="event-row row-between">
+                            <span>
+                              <span className="badge health-UNKNOWN">{gh.refOrSha ?? gh.eventType}</span>{' '}
+                              <span style={{ fontSize: '0.85rem' }}>{gh.title}</span>
+                            </span>
+                            <span className="muted">{gh.actor} · {formatTime(gh.occurredAt)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedIncidentRunbooks.length > 0 && (
+                    <div style={{ marginBottom: 12 }}>
+                      <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                        <BookOpen size={13} style={{ verticalAlign: 'text-bottom' }} /> Applicable Runbooks
+                      </div>
+                      <div className="list">
+                        {selectedIncidentRunbooks.slice(0, 2).map((rb) => (
+                          <div key={rb.id} className="event-row row-between">
+                            <div>
+                              <strong style={{ fontSize: '0.86rem' }}>{rb.title}</strong>
+                              <div className="muted" style={{ whiteSpace: 'pre-line' }}>
+                                {rb.markdownSteps}
+                              </div>
+                            </div>
+                            {canMutate && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() =>
+                                  token && api.executeRunbook(token, rb.id, selectedIncident.id)
+                                }
+                              >
+                                <Play size={12} /> {rb.actionLabel || 'Run Runbook'}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <h3 style={{ fontSize: '0.9rem', marginBottom: 8 }}>
                     <MessageSquare size={15} style={{ verticalAlign: 'text-bottom' }} />{' '}
                     Live Timeline & Responder Chat
                   </h3>
 
+                  <IncidentReplay
+                    events={incidentEvents}
+                    onVisibleCountChange={setReplayVisibleCount}
+                  />
+
                   <div className="timeline">
-                    {incidentEvents.map((ev) => (
+                    {visibleEvents.map((ev) => (
                       <div
                         key={ev.id}
                         className={`event-row ${
@@ -922,6 +1113,18 @@ export default function App() {
                   onChange={(e) => setSvcThreshold(Number(e.target.value))}
                   title="Failure threshold"
                 />
+                <input
+                  className="input"
+                  placeholder="GitHub repo (owner/repo)"
+                  value={svcRepo}
+                  onChange={(e) => setSvcRepo(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="GitHub webhook secret (optional)"
+                  value={svcGhSecret}
+                  onChange={(e) => setSvcGhSecret(e.target.value)}
+                />
                 <button className="btn btn-sm" type="submit">
                   Save Service
                 </button>
@@ -938,11 +1141,12 @@ export default function App() {
                 services.map((svc) => (
                   <div key={svc.id} className="item-card" style={{ cursor: 'default' }}>
                     <div className="row-between" style={{ marginBottom: 6 }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                         <strong>{svc.name}</strong>
                         <span className={`badge health-${svc.currentStatus}`}>
                           {svc.currentStatus}
                         </span>
+                        {svc.githubRepo && <span className="pill">{svc.githubRepo}</span>}
                         {!svc.enabled && <span className="pill">PAUSED</span>}
                       </div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -960,7 +1164,14 @@ export default function App() {
                               className="btn btn-danger btn-sm"
                               onClick={() => handleSimulateWebhook(svc)}
                             >
-                              Simulate Webhook Alert
+                              Simulate Alert
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleSimulateGithubPush(svc)}
+                            >
+                              <GitCommit size={13} /> Simulate Commit
                             </button>
                             <button
                               type="button"
@@ -992,9 +1203,7 @@ export default function App() {
                       {svc.consecutiveFailures}/{svc.failureThreshold}
                     </div>
                     <div className="muted mono">
-                      Webhook: POST /api/webhooks/alerts/{svc.serviceKey} · Last checked:{' '}
-                      {formatTime(svc.lastCheckedAt)}
-                      {svc.lastError ? ` · Error: ${svc.lastError}` : ''}
+                      Alert Webhook: POST /api/webhooks/alerts/{svc.serviceKey} · GitHub Webhook: /api/webhooks/github/{svc.serviceKey}
                     </div>
                   </div>
                 ))
@@ -1139,12 +1348,36 @@ export default function App() {
             <div className="card">
               <div className="card-header">
                 <h2 className="card-title">
-                  <GitBranch size={17} /> Service Dependency Map & Blast Radius
+                  <GitBranch size={17} /> Service Dependency Graph & Blast Radius
                 </h2>
               </div>
 
+              <DependencyGraph
+                services={services}
+                dependencies={dependencies}
+                blastRadius={blastRadius}
+                onSelectService={async (svcId) => {
+                  if (!token) return;
+                  const res = await api.blastRadius(token, svcId);
+                  setBlastRadius(res);
+                }}
+              />
+
+              {blastRadius && (
+                <div className="event-row" style={{ marginTop: 10 }}>
+                  <strong>Blast radius for {blastRadius.rootServiceName}:</strong>{' '}
+                  {blastRadius.impactedServices.length === 0 ? (
+                    <span className="muted">No downstream dependents affected.</span>
+                  ) : (
+                    <span>
+                      {blastRadius.impactedServices.map((s) => s.serviceName).join(', ')} impacted
+                    </span>
+                  )}
+                </div>
+              )}
+
               {canMutate && services.length >= 2 && (
-                <form className="inline-form" onSubmit={handleAddDependency}>
+                <form className="inline-form" style={{ marginTop: 12 }} onSubmit={handleAddDependency}>
                   <select
                     className="select"
                     required
@@ -1177,71 +1410,224 @@ export default function App() {
                 </form>
               )}
 
-              <div className="list" style={{ marginBottom: 14 }}>
-                {dependencies.length === 0 ? (
-                  <div className="muted">No service dependencies mapped yet.</div>
+              <div className="list" style={{ marginTop: 10 }}>
+                {dependencies.map((d) => (
+                  <div key={d.id} className="event-row row-between">
+                    <span>
+                      <strong>{d.sourceServiceName}</strong>{' '}
+                      <span className="muted">depends on</span>{' '}
+                      <strong>{d.dependsOnServiceName}</strong>
+                    </span>
+                    {canMutate && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          if (!token) return;
+                          await api.deleteDependency(token, d.id);
+                          setDependencies((prev) => prev.filter((item) => item.id !== d.id));
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeTab === 'runbooks' && (
+          <section className="workspace-grid">
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <BookOpen size={17} /> Automated Runbooks & Checklists
+                </h2>
+              </div>
+
+              {canMutate && (
+                <form className="inline-form" onSubmit={handleCreateRunbook}>
+                  <input
+                    className="input"
+                    placeholder="Runbook title"
+                    required
+                    value={rbTitle}
+                    onChange={(e) => setRbTitle(e.target.value)}
+                  />
+                  <select
+                    className="select"
+                    value={rbServiceId}
+                    onChange={(e) => setRbServiceId(e.target.value)}
+                  >
+                    <option value="">All services</option>
+                    {services.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="input"
+                    placeholder="Action button label (optional)"
+                    value={rbActionLabel}
+                    onChange={(e) => setRbActionLabel(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder="Action webhook URL (optional)"
+                    value={rbActionUrl}
+                    onChange={(e) => setRbActionUrl(e.target.value)}
+                  />
+                  <textarea
+                    className="textarea"
+                    style={{ gridColumn: '1 / -1' }}
+                    rows={3}
+                    required
+                    value={rbSteps}
+                    onChange={(e) => setRbSteps(e.target.value)}
+                  />
+                  <button className="btn btn-sm" type="submit">
+                    <Plus size={14} /> Save Runbook
+                  </button>
+                </form>
+              )}
+
+              <div className="list">
+                {runbooks.length === 0 ? (
+                  <div className="muted">No runbooks created yet.</div>
                 ) : (
-                  dependencies.map((d) => (
-                    <div key={d.id} className="event-row row-between">
-                      <span>
-                        <strong>{d.sourceServiceName}</strong>{' '}
-                        <span className="muted">depends on</span>{' '}
-                        <strong>{d.dependsOnServiceName}</strong>
-                      </span>
-                      {canMutate && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={async () => {
-                            if (!token) return;
-                            await api.deleteDependency(token, d.id);
-                            setDependencies((prev) => prev.filter((item) => item.id !== d.id));
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
+                  runbooks.map((rb) => (
+                    <div key={rb.id} className="event-row">
+                      <div className="row-between" style={{ marginBottom: 4 }}>
+                        <strong>{rb.title}</strong>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <span className="pill">{rb.serviceName || 'Global'}</span>
+                          {canMutate && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={async () => {
+                                if (!token) return;
+                                await api.deleteRunbook(token, rb.id);
+                                setRunbooks((prev) => prev.filter((item) => item.id !== rb.id));
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="muted" style={{ whiteSpace: 'pre-line' }}>
+                        {rb.markdownSteps}
+                      </div>
                     </div>
                   ))
                 )}
               </div>
+            </div>
 
-              {services.length > 0 && (
-                <div>
-                  <div className="row-between" style={{ marginBottom: 8 }}>
-                    <span className="muted">Inspect failure blast radius for:</span>
-                    <select
-                      className="select"
-                      style={{ maxWidth: 240 }}
-                      defaultValue=""
-                      onChange={async (e) => {
-                        if (!token || !e.target.value) return;
-                        const res = await api.blastRadius(token, e.target.value);
-                        setBlastRadius(res);
-                      }}
-                    >
-                      <option value="">Select root service...</option>
-                      {services.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {blastRadius && (
-                    <div className="event-row">
-                      <strong>If {blastRadius.rootServiceName} fails:</strong>{' '}
-                      {blastRadius.impactedServices.length === 0 ? (
-                        <span className="muted">No downstream dependents affected.</span>
-                      ) : (
-                        <span>
-                          {blastRadius.impactedServices.map((s) => s.serviceName).join(', ')} impacted
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <Bell size={17} /> Smart Notification Channels & Delivery Log
+                </h2>
+              </div>
+
+              {user.role === 'ADMIN' && (
+                <form className="inline-form" onSubmit={handleCreateChannel}>
+                  <input
+                    className="input"
+                    placeholder="Channel name"
+                    required
+                    value={chName}
+                    onChange={(e) => setChName(e.target.value)}
+                  />
+                  <select
+                    className="select"
+                    value={chType}
+                    onChange={(e) =>
+                      setChType(e.target.value as 'SLACK' | 'WEBHOOK' | 'EMAIL')
+                    }
+                  >
+                    <option value="EMAIL">EMAIL</option>
+                    <option value="SLACK">SLACK</option>
+                    <option value="WEBHOOK">WEBHOOK</option>
+                  </select>
+                  <input
+                    className="input"
+                    placeholder="Email address or webhook URL"
+                    required
+                    value={chTarget}
+                    onChange={(e) => setChTarget(e.target.value)}
+                  />
+                  <select
+                    className="select"
+                    value={chSeverity}
+                    onChange={(e) => setChSeverity(e.target.value as IncidentSeverity)}
+                  >
+                    <option value="CRITICAL">CRITICAL only</option>
+                    <option value="HIGH">HIGH+</option>
+                    <option value="MEDIUM">MEDIUM+</option>
+                    <option value="LOW">ALL (LOW+)</option>
+                  </select>
+                  <button className="btn btn-sm" type="submit">
+                    <Plus size={14} /> Add Channel
+                  </button>
+                </form>
               )}
+
+              <div className="list" style={{ marginBottom: 14 }}>
+                {channels.map((ch) => (
+                  <div key={ch.id} className="event-row row-between">
+                    <div>
+                      <strong>{ch.name}</strong>{' '}
+                      <span className="pill">{ch.channelType}</span>{' '}
+                      <span className={`badge sev-${ch.minSeverity}`}>{ch.minSeverity}+</span>
+                      <div className="muted mono">{ch.target}</div>
+                    </div>
+                    {user.role === 'ADMIN' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          if (!token) return;
+                          const updated = await api.toggleNotificationChannel(
+                            token,
+                            ch.id,
+                            !ch.enabled
+                          );
+                          setChannels((prev) =>
+                            prev.map((item) => (item.id === updated.id ? updated : item))
+                          );
+                        }}
+                      >
+                        {ch.enabled ? 'Disable' : 'Enable'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <h3 style={{ fontSize: '0.88rem', marginBottom: 8 }}>Recent Notifications</h3>
+              <div className="list">
+                {notificationLogs.length === 0 ? (
+                  <div className="muted">No notifications dispatched yet.</div>
+                ) : (
+                  notificationLogs.slice(0, 8).map((n) => (
+                    <div key={n.id} className="event-row row-between">
+                      <span>
+                        <span className={`badge ${n.status === 'SENT' ? 'health-HEALTHY' : 'health-DOWN'}`}>
+                          {n.status}
+                        </span>{' '}
+                        <strong>{n.channel}</strong> · <span className="muted">{n.detail}</span>
+                      </span>
+                      <span className="muted">{formatTime(n.createdAt)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </section>
         )}
@@ -1387,9 +1773,7 @@ export default function App() {
                       <span className="muted">{m.email}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <span
-                        className={`pill ${isOnline ? 'pill-live' : ''}`}
-                      >
+                      <span className={`pill ${isOnline ? 'pill-live' : ''}`}>
                         {isOnline ? 'ONLINE' : 'OFFLINE'}
                       </span>
                       <span className="pill">{m.role}</span>

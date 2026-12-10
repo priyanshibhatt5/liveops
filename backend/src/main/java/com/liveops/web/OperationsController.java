@@ -3,6 +3,7 @@ package com.liveops.web;
 import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.service.AnalyticsService;
 import com.liveops.service.EscalationPolicyService;
+import com.liveops.service.NotificationDispatchService;
 import com.liveops.service.OutboxService;
 import com.liveops.service.PresenceService;
 import com.liveops.web.dto.OperationsDtos.*;
@@ -23,17 +24,20 @@ public class OperationsController {
     private final EscalationPolicyService policyService;
     private final OutboxService outboxService;
     private final PresenceService presenceService;
+    private final NotificationDispatchService notificationDispatchService;
 
     public OperationsController(
             AnalyticsService analyticsService,
             EscalationPolicyService policyService,
             OutboxService outboxService,
-            PresenceService presenceService
+            PresenceService presenceService,
+            NotificationDispatchService notificationDispatchService
     ) {
         this.analyticsService = analyticsService;
         this.policyService = policyService;
         this.outboxService = outboxService;
         this.presenceService = presenceService;
+        this.notificationDispatchService = notificationDispatchService;
     }
 
     @GetMapping("/analytics")
@@ -74,6 +78,31 @@ public class OperationsController {
     @GetMapping("/notifications")
     public List<NotificationLogView> notifications(@AuthenticationPrincipal LiveOpsPrincipal principal) {
         return policyService.listNotifications(principal.tenantId());
+    }
+
+    @GetMapping("/notification-channels")
+    public List<NotificationChannelView> listChannels(@AuthenticationPrincipal LiveOpsPrincipal principal) {
+        return notificationDispatchService.listChannels(principal.tenantId());
+    }
+
+    @PostMapping("/notification-channels")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
+    public NotificationChannelView createChannel(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @Valid @RequestBody CreateNotificationChannelRequest request
+    ) {
+        return notificationDispatchService.createChannel(principal.tenantId(), request);
+    }
+
+    @PatchMapping("/notification-channels/{channelId}/toggle")
+    @PreAuthorize("hasRole('ADMIN')")
+    public NotificationChannelView toggleChannel(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID channelId,
+            @RequestParam boolean enabled
+    ) {
+        return notificationDispatchService.toggleChannel(principal.tenantId(), channelId, enabled);
     }
 
     @PostMapping("/presence/heartbeat")

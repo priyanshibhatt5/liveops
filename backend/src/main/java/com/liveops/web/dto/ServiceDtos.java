@@ -16,8 +16,19 @@ public final class ServiceDtos {
             @NotBlank @Size(max = 120) String name,
             @NotBlank @Size(max = 500) String healthUrl,
             @Min(5) @Max(3600) Integer checkIntervalSeconds,
-            @Min(1) @Max(20) Integer failureThreshold
-    ) {}
+            @Min(1) @Max(20) Integer failureThreshold,
+            @Size(max = 160) String githubRepo,
+            @Size(max = 160) String githubWebhookSecret
+    ) {
+        public CreateServiceRequest(
+                String name,
+                String healthUrl,
+                Integer checkIntervalSeconds,
+                Integer failureThreshold
+        ) {
+            this(name, healthUrl, checkIntervalSeconds, failureThreshold, null, null);
+        }
+    }
 
     public record ToggleServiceRequest(boolean enabled) {}
 
@@ -34,6 +45,7 @@ public final class ServiceDtos {
             Instant lastCheckedAt,
             String lastError,
             boolean enabled,
+            String githubRepo,
             Instant createdAt
     ) {}
 
