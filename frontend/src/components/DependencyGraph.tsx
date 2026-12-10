@@ -9,9 +9,9 @@ interface DependencyGraphProps {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  HEALTHY: '#22c55e',
-  DEGRADED: '#eab308',
-  DOWN: '#ef4444',
+  HEALTHY: '#16a34a',
+  DEGRADED: '#ca8a04',
+  DOWN: '#dc2626',
   UNKNOWN: '#64748b',
 };
 
@@ -56,7 +56,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
   }
 
   return (
-    <div style={{ background: '#0b0f17', border: '1px solid #263147', borderRadius: 10, padding: 8 }}>
+    <div className="graph-box">
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 250, display: 'block' }}>
         <defs>
           <marker
@@ -68,7 +68,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             orient="auto"
             markerUnits="strokeWidth"
           >
-            <path d="M0,0 L0,6 L7,3 z" fill="#64748b" />
+            <path d="M0,0 L0,6 L7,3 z" fill="#94a3b8" />
           </marker>
           <marker
             id="dep-arrow-impact"
@@ -79,7 +79,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             orient="auto"
             markerUnits="strokeWidth"
           >
-            <path d="M0,0 L0,6 L7,3 z" fill="#f97316" />
+            <path d="M0,0 L0,6 L7,3 z" fill="#ea580c" />
           </marker>
         </defs>
 
@@ -99,8 +99,8 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               y1={from.y}
               x2={to.x}
               y2={to.y}
-              stroke={isImpacted ? '#f97316' : '#475569'}
-              strokeWidth={isImpacted ? 2.4 : 1.5}
+              stroke={isImpacted ? '#ea580c' : '#cbd5e1'}
+              strokeWidth={isImpacted ? 2.4 : 1.6}
               markerEnd={isImpacted ? 'url(#dep-arrow-impact)' : 'url(#dep-arrow)'}
             />
           );
@@ -112,9 +112,9 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           const isRoot = blastRadius?.rootServiceId === svc.id;
           const isImpacted = impactedSet.has(svc.id);
           const stroke = isRoot
-            ? '#ef4444'
+            ? '#dc2626'
             : isImpacted
-            ? '#f97316'
+            ? '#ea580c'
             : STATUS_COLOR[svc.currentStatus] ?? '#64748b';
           return (
             <g
@@ -125,7 +125,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             >
               <circle
                 r={isRoot || isImpacted ? 22 : 18}
-                fill="#121826"
+                fill="#ffffff"
                 stroke={stroke}
                 strokeWidth={isRoot ? 3.5 : 2.5}
               />
@@ -133,7 +133,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               <text
                 y={34}
                 textAnchor="middle"
-                fill="#e6edf7"
+                fill="#0f172a"
                 fontSize="11"
                 fontWeight="600"
               >

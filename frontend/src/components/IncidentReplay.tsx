@@ -58,15 +58,7 @@ export const IncidentReplay: React.FC<IncidentReplayProps> = ({
   };
 
   return (
-    <div
-      style={{
-        background: '#0b0f17',
-        border: '1px solid #263147',
-        borderRadius: 8,
-        padding: '8px 10px',
-        marginBottom: 10,
-      }}
-    >
+    <div className="replay-box">
       <div className="row-between" style={{ gap: 8 }}>
         <span className="muted" style={{ fontWeight: 600 }}>
           Incident Replay {replayActive ? `(${step} / ${events.length} events)` : ''}

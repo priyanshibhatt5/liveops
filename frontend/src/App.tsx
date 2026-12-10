@@ -730,25 +730,25 @@ export default function App() {
         <section className="kpi-grid">
           <div className="kpi-card">
             <div className="kpi-label">Open Incidents</div>
-            <div className="kpi-value" style={{ color: '#fca5a5' }}>{kpis.open}</div>
+            <div className="kpi-value" style={{ color: '#dc2626' }}>{kpis.open}</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Acknowledged</div>
-            <div className="kpi-value" style={{ color: '#fde047' }}>{kpis.acked}</div>
+            <div className="kpi-value" style={{ color: '#ca8a04' }}>{kpis.acked}</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Critical Active</div>
-            <div className="kpi-value" style={{ color: '#f87171' }}>{kpis.criticalActive}</div>
+            <div className="kpi-value" style={{ color: '#b91c1c' }}>{kpis.criticalActive}</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Healthy Services</div>
-            <div className="kpi-value" style={{ color: '#86efac' }}>
+            <div className="kpi-value" style={{ color: '#16a34a' }}>
               {kpis.healthyServices} / {services.length}
             </div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">SLA Compliance</div>
-            <div className="kpi-value" style={{ color: '#7dd3fc' }}>
+            <div className="kpi-value" style={{ color: '#2563eb' }}>
               {analytics ? `${analytics.slaCompliancePercent}%` : '100%'}
             </div>
           </div>
@@ -1650,13 +1650,13 @@ export default function App() {
                 </div>
                 <div className="kpi-card">
                   <div className="kpi-label">Health Check Uptime</div>
-                  <div className="kpi-value" style={{ color: '#86efac' }}>
+                  <div className="kpi-value" style={{ color: '#16a34a' }}>
                     {analytics.healthCheckUptimePercent}%
                   </div>
                 </div>
                 <div className="kpi-card">
                   <div className="kpi-label">Duplicate Alerts Collapsed</div>
-                  <div className="kpi-value" style={{ color: '#7dd3fc' }}>
+                  <div className="kpi-value" style={{ color: '#2563eb' }}>
                     {analytics.deduplicatedAlertsSaved}
                   </div>
                 </div>
