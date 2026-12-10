@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/liveops}
+    driver-class-name: org.postgresql.Driver
+    username: ${SPRING_DATASOURCE_USERNAME:liveops}
+    password: ${SPRING_DATASOURCE_PASSWORD:liveops_dev_password}
+  h2:
+    console:
+      enabled: false
+
+management:
+  health:
+    redis:
+      enabled: ${LIVEOPS_REDIS_ENABLED:true}
+
+liveops:
+  allow-private-health-urls: ${LIVEOPS_ALLOW_PRIVATE_HEALTH_URLS:false}
+  kafka-enabled: ${LIVEOPS_KAFKA_ENABLED:true}
+  redis-enabled: ${LIVEOPS_REDIS_ENABLED:true}

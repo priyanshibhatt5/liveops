@@ -1,0 +1,57 @@
+package com.liveops.security;
+
+import com.liveops.config.AppProperties;
+import com.liveops.domain.Role;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.UUID;
+
+@Service
+public class JwtService {
+
+    private final SecretKey signingKey;
+    private final long expirationMs;
+
+    public JwtService(AppProperties properties) {
+        byte[] keyBytes = properties.jwtSecret().getBytes(StandardCharsets.UTF_8);
+        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
+        this.expirationMs = properties.jwtExpirationMs();
+    }
+
+    public String generateToken(LiveOpsPrincipal principal) {
+        Date now = new Date();
+        Date expiry = new Date(now.getTime() + expirationMs);
+        return Jwts.builder()
+                .subject(principal.userId().toString())
+                .claim("tenantId", principal.tenantId().toString())
+                .claim("email", principal.email())
+                .claim("fullName", principal.fullName())
+                .claim("role", principal.role().name())
+                .issuedAt(now)
+                .expiration(expiry)
+                .signWith(signingKey)
+                .compact();
+    }
+
+    public LiveOpsPrincipal parseToken(String token) {
+        Claims claims = Jwts.parser()
+                .verifyWith(signingKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+
+        return new LiveOpsPrincipal(
+                UUID.fromString(claims.getSubject()),
+                UUID.fromString(claims.get("tenantId", String.class)),
+                claims.get("email", String.class),
+                claims.get("fullName", String.class),
+                Role.valueOf(claims.get("role", String.class))
+        );
+    }
+}

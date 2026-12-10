@@ -1,0 +1,15 @@
+package com.liveops.repository;
+
+import com.liveops.domain.MonitoredService;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface MonitoredServiceRepository extends JpaRepository<MonitoredService, UUID> {
+    List<MonitoredService> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
+    Optional<MonitoredService> findByIdAndTenantId(UUID id, UUID tenantId);
+    Optional<MonitoredService> findByServiceKey(String serviceKey);
+    List<MonitoredService> findByEnabledTrue();
+}

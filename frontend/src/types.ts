@@ -1,0 +1,166 @@
+export type Role = 'ADMIN' | 'RESPONDER' | 'VIEWER';
+export type ServiceHealthStatus = 'UNKNOWN' | 'HEALTHY' | 'DEGRADED' | 'DOWN';
+export type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+export type IncidentSource = 'HEALTH_CHECK' | 'WEBHOOK' | 'MANUAL';
+export type IncidentEventType =
+  | 'CREATED'
+  | 'ACKNOWLEDGED'
+  | 'ASSIGNED'
+  | 'RESOLVED'
+  | 'ALERT_CORRELATED'
+  | 'ESCALATED'
+  | 'SLA_BREACHED'
+  | 'STATUS_CHANGED'
+  | 'CHAT_MESSAGE';
+
+export interface UserView {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  email: string;
+  fullName: string;
+  role: Role;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: UserView;
+}
+
+export interface ServiceView {
+  id: string;
+  tenantId: string;
+  name: string;
+  serviceKey: string;
+  healthUrl: string;
+  checkIntervalSeconds: number;
+  failureThreshold: number;
+  consecutiveFailures: number;
+  currentStatus: ServiceHealthStatus;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface HealthCheckLogView {
+  id: string;
+  serviceId: string;
+  healthy: boolean;
+  statusCode: number | null;
+  latencyMs: number;
+  message: string;
+  checkedAt: string;
+}
+
+export interface IncidentView {
+  id: string;
+  tenantId: string;
+  serviceId: string | null;
+  serviceName: string | null;
+  title: string;
+  description: string | null;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  source: IncidentSource;
+  fingerprint: string | null;
+  assignedToId: string | null;
+  assignedToName: string | null;
+  createdById: string | null;
+  alertCount: number;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  ackDueAt: string | null;
+  resolveDueAt: string | null;
+  escalated: boolean;
+  slaBreached: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IncidentEventView {
+  id: string;
+  incidentId: string;
+  actorId: string | null;
+  actorName: string;
+  eventType: IncidentEventType;
+  message: string;
+  createdAt: string;
+}
+
+export interface RealtimeIncidentMessage {
+  action: string;
+  incident: IncidentView;
+  latestEvent: IncidentEventView | null;
+}
+
+export interface AnalyticsView {
+  totalIncidents: number;
+  openIncidents: number;
+  acknowledgedIncidents: number;
+  resolvedIncidents: number;
+  slaBreachedIncidents: number;
+  slaCompliancePercent: number;
+  meanTimeToAckSeconds: number;
+  meanTimeToResolveSeconds: number;
+  totalAlertsIngested: number;
+  deduplicatedAlertsSaved: number;
+  healthCheckUptimePercent: number;
+  outboxPendingCount: number;
+  outboxPublishedCount: number;
+  outboxFailedCount: number;
+}
+
+export interface EscalationPolicyView {
+  id: string;
+  name: string;
+  ackTimeoutMinutes: number;
+  resolveSlaMinutes: number;
+  escalateToUserId: string | null;
+  escalateToName: string | null;
+  webhookUrl: string | null;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface OutboxEventView {
+  id: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  topic: string;
+  status: 'PENDING' | 'PUBLISHED' | 'FAILED';
+  retryCount: number;
+  nextRetryAt: string;
+  publishedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface ServiceDependencyView {
+  id: string;
+  sourceServiceId: string;
+  sourceServiceName: string;
+  dependsOnServiceId: string;
+  dependsOnServiceName: string;
+  createdAt: string;
+}
+
+export interface BlastRadiusView {
+  rootServiceId: string;
+  rootServiceName: string;
+  impactedServices: Array<{
+    serviceId: string;
+    serviceName: string;
+    status: string;
+  }>;
+}
+
+export interface OnlineResponderView {
+  userId: string;
+  fullName: string;
+  role: string;
+  lastSeenAt: string;
+}

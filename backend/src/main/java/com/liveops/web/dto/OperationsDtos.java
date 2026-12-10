@@ -1,0 +1,110 @@
+package com.liveops.web.dto;
+
+import com.liveops.domain.OutboxStatus;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public final class OperationsDtos {
+    private OperationsDtos() {}
+
+    public record CreateEscalationPolicyRequest(
+            @NotBlank @Size(max = 120) String name,
+            @Min(1) @Max(1440) int ackTimeoutMinutes,
+            @Min(1) @Max(10080) int resolveSlaMinutes,
+            UUID escalateToUserId,
+            @Size(max = 500) String webhookUrl
+    ) {}
+
+    public record EscalationPolicyView(
+            UUID id,
+            String name,
+            int ackTimeoutMinutes,
+            int resolveSlaMinutes,
+            UUID escalateToUserId,
+            String escalateToName,
+            String webhookUrl,
+            boolean enabled,
+            Instant createdAt
+    ) {}
+
+    public record OutboxEventView(
+            UUID id,
+            String aggregateType,
+            UUID aggregateId,
+            String eventType,
+            String topic,
+            OutboxStatus status,
+            int retryCount,
+            Instant nextRetryAt,
+            Instant publishedAt,
+            String lastError,
+            Instant createdAt
+    ) {}
+
+    public record NotificationLogView(
+            UUID id,
+            UUID incidentId,
+            String channel,
+            String target,
+            String status,
+            String detail,
+            Instant createdAt
+    ) {}
+
+    public record CreateDependencyRequest(
+            @NotNull UUID sourceServiceId,
+            @NotNull UUID dependsOnServiceId
+    ) {}
+
+    public record ServiceDependencyView(
+            UUID id,
+            UUID sourceServiceId,
+            String sourceServiceName,
+            UUID dependsOnServiceId,
+            String dependsOnServiceName,
+            Instant createdAt
+    ) {}
+
+    public record ImpactedServiceView(
+            UUID serviceId,
+            String serviceName,
+            String status
+    ) {}
+
+    public record AnalyticsView(
+            long totalIncidents,
+            long openIncidents,
+            long acknowledgedIncidents,
+            long resolvedIncidents,
+            long slaBreachedIncidents,
+            double slaCompliancePercent,
+            double meanTimeToAckSeconds,
+            double meanTimeToResolveSeconds,
+            long totalAlertsIngested,
+            long deduplicatedAlertsSaved,
+            double healthCheckUptimePercent,
+            long outboxPendingCount,
+            long outboxPublishedCount,
+            long outboxFailedCount
+    ) {}
+
+    public record OnlineResponderView(
+            UUID userId,
+            String fullName,
+            String role,
+            Instant lastSeenAt
+    ) {}
+
+    public record BlastRadiusView(
+            UUID rootServiceId,
+            String rootServiceName,
+            List<ImpactedServiceView> impactedServices
+    ) {}
+}
