@@ -1,7 +1,11 @@
 import type {
+  AlertRecordView,
   AnalyticsView,
+  AnomalyDetectionView,
+  ApiKeyMetadata,
   ApplicationView,
   AuthResponse,
+  BatchIngestionResult,
   BlastRadiusView,
   CreatedApiKeyView,
   EscalationPolicyView,
@@ -11,6 +15,7 @@ import type {
   IncidentSeverity,
   IncidentStatus,
   IncidentView,
+  MetricSampleView,
   NotificationChannelView,
   NotificationLogView,
   OnlineResponderView,
@@ -18,6 +23,7 @@ import type {
   Role,
   RunbookView,
   ServiceDependencyView,
+  ServiceLogView,
   ServiceView,
   TeamView,
   UserView,
@@ -138,6 +144,9 @@ export const api = {
       token
     ),
 
+  listApiKeys: (token: string, appId: string) =>
+    request<ApiKeyMetadata[]>(`/api/v1/applications/${appId}/api-keys`, {}, token),
+
   createApiKey: (token: string, appId: string, name: string) =>
     request<CreatedApiKeyView>(
       `/api/v1/applications/${appId}/api-keys`,
@@ -145,8 +154,29 @@ export const api = {
       token
     ),
 
-  listServices: (token: string) =>
-    request<ServiceView[]>('/api/services', {}, token),
+  rotateApiKey: (token: string, appId: string, keyId: string) =>
+    request<CreatedApiKeyView>(
+      `/api/v1/applications/${appId}/api-keys/${keyId}/rotate`,
+      { method: 'POST' },
+      token
+    ),
+
+  revokeApiKey: (token: string, appId: string, keyId: string) =>
+    request<void>(
+      `/api/v1/applications/${appId}/api-keys/${keyId}`,
+      { method: 'DELETE' },
+      token
+    ),
+
+  listServices: (token: string, applicationId?: string) =>
+    request<ServiceView[]>(
+      applicationId ? `/api/services?applicationId=${encodeURIComponent(applicationId)}` : '/api/services',
+      {},
+      token
+    ),
+
+  getService: (token: string, serviceId: string) =>
+    request<ServiceView>(`/api/services/${serviceId}`, {}, token),
 
   createService: (
     token: string,
@@ -157,11 +187,87 @@ export const api = {
       failureThreshold: number;
       githubRepo?: string | null;
       githubWebhookSecret?: string | null;
+      applicationId?: string | null;
+      tier?: string | null;
+      runtime?: string | null;
+      versionTag?: string | null;
+      prometheusScrapeUrl?: string | null;
+      metadata?: Record<string, string>;
     }
   ) =>
     request<ServiceView>(
       '/api/services',
       { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  updateService: (
+    token: string,
+    serviceId: string,
+    body: {
+      name?: string;
+      healthUrl?: string;
+      checkIntervalSeconds?: number;
+      failureThreshold?: number;
+      applicationId?: string | null;
+      githubRepo?: string | null;
+      tier?: string;
+      runtime?: string;
+      versionTag?: string;
+      prometheusScrapeUrl?: string;
+      metadata?: Record<string, string>;
+    }
+  ) =>
+    request<ServiceView>(
+      `/api/services/${serviceId}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+      token
+    ),
+
+  scrapeServicePrometheus: (token: string, serviceId: string) =>
+    request<BatchIngestionResult>(
+      `/api/services/${serviceId}/scrape-prometheus`,
+      { method: 'POST' },
+      token
+    ),
+
+  listMetricNames: (token: string, serviceId: string) =>
+    request<string[]>(`/api/v1/telemetry/metrics/names?serviceId=${encodeURIComponent(serviceId)}`, {}, token),
+
+  listMetrics: (
+    token: string,
+    params: { serviceId: string; metricName?: string; from?: string; to?: string; limit?: number }
+  ) => {
+    const qs = new URLSearchParams({ serviceId: params.serviceId });
+    if (params.metricName) qs.set('metricName', params.metricName);
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.limit) qs.set('limit', String(params.limit));
+    return request<MetricSampleView[]>(`/api/v1/telemetry/metrics?${qs.toString()}`, {}, token);
+  },
+
+  listTelemetryLogs: (
+    token: string,
+    params: { serviceId: string; level?: string; from?: string; to?: string; limit?: number }
+  ) => {
+    const qs = new URLSearchParams({ serviceId: params.serviceId });
+    if (params.level) qs.set('level', params.level);
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.limit) qs.set('limit', String(params.limit));
+    return request<ServiceLogView[]>(`/api/v1/telemetry/logs?${qs.toString()}`, {}, token);
+  },
+
+  listTelemetryAlerts: (token: string, serviceId?: string, limit = 50) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (serviceId) qs.set('serviceId', serviceId);
+    return request<AlertRecordView[]>(`/api/v1/telemetry/alerts?${qs.toString()}`, {}, token);
+  },
+
+  listAnomalies: (token: string, serviceId: string, limit = 50) =>
+    request<AnomalyDetectionView[]>(
+      `/api/v1/telemetry/anomalies?serviceId=${encodeURIComponent(serviceId)}&limit=${limit}`,
+      {},
       token
     ),
 

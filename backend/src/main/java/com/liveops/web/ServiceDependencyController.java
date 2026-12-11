@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/services")
+@RequestMapping({"/api/services", "/api/v1/services"})
 public class ServiceDependencyController {
 
     private final ServiceDependencyService dependencyService;

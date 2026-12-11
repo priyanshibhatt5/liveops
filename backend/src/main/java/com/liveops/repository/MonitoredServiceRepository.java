@@ -9,6 +9,7 @@ import java.util.UUID;
 
 public interface MonitoredServiceRepository extends JpaRepository<MonitoredService, UUID> {
     List<MonitoredService> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
+    List<MonitoredService> findByTenantIdAndApplicationIdOrderByCreatedAtDesc(UUID tenantId, UUID applicationId);
     Optional<MonitoredService> findByIdAndTenantId(UUID id, UUID tenantId);
     Optional<MonitoredService> findByServiceKey(String serviceKey);
     Optional<MonitoredService> findByTenantIdAndApplicationIdAndServiceKey(UUID tenantId, UUID applicationId, String serviceKey);

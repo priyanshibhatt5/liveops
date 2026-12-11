@@ -21,6 +21,9 @@ public interface MetricSampleRepository extends JpaRepository<MetricSample, UUID
     List<MetricSample> findTop50ByTenantIdAndServiceIdAndMetricNameOrderByRecordedAtDesc(
             UUID tenantId, UUID serviceId, String metricName);
 
+    @Query("SELECT DISTINCT m.metricName FROM MetricSample m WHERE m.tenantId = :tenantId AND m.serviceId = :serviceId ORDER BY m.metricName ASC")
+    List<String> findDistinctMetricNames(@Param("tenantId") UUID tenantId, @Param("serviceId") UUID serviceId);
+
     @Modifying
     @Query("DELETE FROM MetricSample m WHERE m.ingestedAt < :cutoff")
     int deleteOlderThan(@Param("cutoff") Instant cutoff);

@@ -3,13 +3,16 @@ package com.liveops.service;
 import com.liveops.config.AppProperties;
 import com.liveops.domain.*;
 import com.liveops.modules.applications.ApplicationRepository;
+import com.liveops.modules.audit.AuditService;
 import com.liveops.repository.HealthCheckLogRepository;
 import com.liveops.repository.MonitoredServiceRepository;
+import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.web.dto.ServiceDtos.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -18,6 +21,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 @Service
@@ -27,8 +32,10 @@ public class MonitoredServiceService {
     private final HealthCheckLogRepository logRepository;
     private final ApplicationRepository applicationRepository;
     private final IncidentService incidentService;
+    private final AuditService auditService;
     private final RealtimeBroadcaster broadcaster;
     private final UrlSecurityValidator urlValidator;
+    private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final Timer probeLatencyTimer;
 
@@ -37,16 +44,20 @@ public class MonitoredServiceService {
             HealthCheckLogRepository logRepository,
             ApplicationRepository applicationRepository,
             IncidentService incidentService,
+            AuditService auditService,
             RealtimeBroadcaster broadcaster,
             UrlSecurityValidator urlValidator,
+            ObjectMapper objectMapper,
             MeterRegistry meterRegistry
     ) {
         this.serviceRepository = serviceRepository;
         this.logRepository = logRepository;
         this.applicationRepository = applicationRepository;
         this.incidentService = incidentService;
+        this.auditService = auditService;
         this.broadcaster = broadcaster;
         this.urlValidator = urlValidator;
+        this.objectMapper = objectMapper;
         this.probeLatencyTimer = Timer.builder("liveops.healthcheck.latency")
                 .description("Latency of HTTP health probes")
                 .register(meterRegistry);
@@ -85,6 +96,20 @@ public class MonitoredServiceService {
                     .orElseThrow(() -> new NotFoundException("Application not found in organization"));
             service.setApplicationId(request.applicationId());
         }
+        if (request.tier() != null && !request.tier().isBlank()) {
+            service.setTier(request.tier().trim().toUpperCase());
+        }
+        if (request.runtime() != null && !request.runtime().isBlank()) {
+            service.setRuntime(request.runtime().trim());
+        }
+        if (request.versionTag() != null && !request.versionTag().isBlank()) {
+            service.setVersionTag(request.versionTag().trim());
+        }
+        if (request.prometheusScrapeUrl() != null && !request.prometheusScrapeUrl().isBlank()) {
+            urlValidator.validateOutboundUrl(request.prometheusScrapeUrl().trim());
+            service.setPrometheusScrapeUrl(request.prometheusScrapeUrl().trim());
+        }
+        service.setMetadataJson(serializeMetadata(request.metadata()));
         serviceRepository.save(service);
         ServiceView view = toView(service);
         broadcastServiceUpdate(view);
@@ -92,11 +117,89 @@ public class MonitoredServiceService {
     }
 
     @Transactional(readOnly = true)
+    public List<ServiceView> listServices(UUID tenantId, UUID applicationId) {
+        List<MonitoredService> services = applicationId != null
+                ? serviceRepository.findByTenantIdAndApplicationIdOrderByCreatedAtDesc(tenantId, applicationId)
+                : serviceRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
+        return services.stream().map(this::toView).toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<ServiceView> listServices(UUID tenantId) {
-        return serviceRepository.findByTenantIdOrderByCreatedAtDesc(tenantId)
-                .stream()
-                .map(this::toView)
-                .toList();
+        return listServices(tenantId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ServiceView getService(UUID tenantId, UUID serviceId) {
+        MonitoredService service = serviceRepository.findByIdAndTenantId(serviceId, tenantId)
+                .orElseThrow(() -> new NotFoundException("Service not found"));
+        return toView(service);
+    }
+
+    @Transactional
+    public ServiceView updateService(LiveOpsPrincipal actor, UUID serviceId, UpdateServiceRequest request) {
+        MonitoredService service = serviceRepository.findByIdAndTenantId(serviceId, actor.tenantId())
+                .orElseThrow(() -> new NotFoundException("Service not found"));
+
+        if (request.name() != null && !request.name().isBlank()) {
+            service.setName(request.name().trim());
+        }
+        if (request.healthUrl() != null && !request.healthUrl().isBlank()) {
+            urlValidator.validateOutboundUrl(request.healthUrl().trim());
+            service.setHealthUrl(request.healthUrl().trim());
+        }
+        if (request.checkIntervalSeconds() != null) {
+            service.setCheckIntervalSeconds(request.checkIntervalSeconds());
+        }
+        if (request.failureThreshold() != null) {
+            service.setFailureThreshold(request.failureThreshold());
+        }
+        if (request.applicationId() != null) {
+            applicationRepository.findByIdAndTenantId(request.applicationId(), actor.tenantId())
+                    .orElseThrow(() -> new NotFoundException("Application not found in organization"));
+            service.setApplicationId(request.applicationId());
+        }
+        if (request.githubRepo() != null) {
+            service.setGithubRepo(request.githubRepo().isBlank() ? null : request.githubRepo().trim());
+        }
+        if (request.githubWebhookSecret() != null) {
+            service.setGithubWebhookSecret(request.githubWebhookSecret().isBlank() ? null : request.githubWebhookSecret().trim());
+        }
+        if (request.tier() != null && !request.tier().isBlank()) {
+            service.setTier(request.tier().trim().toUpperCase());
+        }
+        if (request.runtime() != null) {
+            service.setRuntime(request.runtime().isBlank() ? null : request.runtime().trim());
+        }
+        if (request.versionTag() != null) {
+            service.setVersionTag(request.versionTag().isBlank() ? null : request.versionTag().trim());
+        }
+        if (request.prometheusScrapeUrl() != null) {
+            String scrapeUrl = request.prometheusScrapeUrl().trim();
+            if (scrapeUrl.isEmpty()) {
+                service.setPrometheusScrapeUrl(null);
+            } else {
+                urlValidator.validateOutboundUrl(scrapeUrl);
+                service.setPrometheusScrapeUrl(scrapeUrl);
+            }
+        }
+        if (request.metadata() != null) {
+            service.setMetadataJson(serializeMetadata(request.metadata()));
+        }
+
+        serviceRepository.save(service);
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "SERVICE_CONFIG_UPDATED",
+                "MONITORED_SERVICE",
+                service.getId().toString(),
+                "Updated monitoring configuration and metadata for " + service.getName()
+        );
+        ServiceView view = toView(service);
+        broadcastServiceUpdate(view);
+        return view;
     }
 
     @Transactional(readOnly = true)
@@ -214,8 +317,27 @@ public class MonitoredServiceService {
                 service.isEnabled(),
                 service.getGithubRepo(),
                 service.getApplicationId(),
+                service.getTier(),
+                service.getRuntime(),
+                service.getVersionTag(),
+                service.getPrometheusScrapeUrl(),
+                service.getMetadataJson(),
                 service.getCreatedAt()
         );
+    }
+
+    private String serializeMetadata(Map<String, String> metadata) {
+        if (metadata == null || metadata.isEmpty()) {
+            return "{}";
+        }
+        if (metadata.size() > 25) {
+            throw new BadRequestException("Service metadata exceeds 25 entries");
+        }
+        try {
+            return objectMapper.writeValueAsString(new TreeMap<>(metadata));
+        } catch (Exception ex) {
+            throw new BadRequestException("Failed to serialize service metadata");
+        }
     }
 
     private HealthCheckLogView toLogView(HealthCheckLog log) {

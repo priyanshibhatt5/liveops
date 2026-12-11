@@ -54,6 +54,21 @@ public class MonitoredService {
     @Column(name = "application_id")
     private UUID applicationId;
 
+    @Column(nullable = false, length = 40)
+    private String tier = "STANDARD";
+
+    @Column(length = 64)
+    private String runtime;
+
+    @Column(name = "version_tag", length = 64)
+    private String versionTag;
+
+    @Column(name = "prometheus_scrape_url", length = 500)
+    private String prometheusScrapeUrl;
+
+    @Column(name = "metadata_json", columnDefinition = "TEXT")
+    private String metadataJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -98,6 +113,11 @@ public class MonitoredService {
     public String getGithubRepo() { return githubRepo; }
     public String getGithubWebhookSecret() { return githubWebhookSecret; }
     public UUID getApplicationId() { return applicationId; }
+    public String getTier() { return tier; }
+    public String getRuntime() { return runtime; }
+    public String getVersionTag() { return versionTag; }
+    public String getPrometheusScrapeUrl() { return prometheusScrapeUrl; }
+    public String getMetadataJson() { return metadataJson; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setName(String name) { this.name = name; }
@@ -108,6 +128,11 @@ public class MonitoredService {
     public void setGithubRepo(String githubRepo) { this.githubRepo = githubRepo; }
     public void setGithubWebhookSecret(String githubWebhookSecret) { this.githubWebhookSecret = githubWebhookSecret; }
     public void setApplicationId(UUID applicationId) { this.applicationId = applicationId; }
+    public void setTier(String tier) { this.tier = tier != null && !tier.isBlank() ? tier : "STANDARD"; }
+    public void setRuntime(String runtime) { this.runtime = runtime; }
+    public void setVersionTag(String versionTag) { this.versionTag = versionTag; }
+    public void setPrometheusScrapeUrl(String prometheusScrapeUrl) { this.prometheusScrapeUrl = prometheusScrapeUrl; }
+    public void setMetadataJson(String metadataJson) { this.metadataJson = metadataJson; }
 
     public void recordHealthy(Instant checkedAt) {
         this.consecutiveFailures = 0;

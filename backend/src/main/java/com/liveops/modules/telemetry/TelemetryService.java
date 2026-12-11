@@ -287,6 +287,13 @@ public class TelemetryService {
         return rows.stream().map(this::toLogView).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<String> listMetricNames(UUID tenantId, UUID serviceId) {
+        serviceRepository.findByIdAndTenantId(serviceId, tenantId)
+                .orElseThrow(() -> new NotFoundException("Monitored service not found"));
+        return metricRepository.findDistinctMetricNames(tenantId, serviceId);
+    }
+
     /**
      * Validates that an API-key caller owns both the claimed identifiers (if supplied)
      * and the target monitored service within the key's organization and application.

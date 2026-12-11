@@ -18,8 +18,8 @@
 | Auth (v1 & legacy) | `GET /api/v1/auth/me`, `GET /api/v1/auth/members`, `POST /api/v1/auth/members` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Current user profile, member directory, invite/create user |
 | Organizations (v1) | `GET/PATCH /api/v1/organizations/current` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Read or rename authenticated organization (`principal.tenantId()`) |
 | Org Members (v1) | `GET/POST /api/v1/organizations/current/members`, `PATCH .../members/{userId}/role`, `DELETE .../members/{userId}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Invite members, update roles (with last-owner guard & owner-only privileged changes), remove members |
-| Services | `GET /api/services`, `GET /api/services/{id}/checks` | Authenticated | List services & probe history |
-| Services | `POST /api/services`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/probe` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Register, toggle, manual probe |
+| Services | `GET /api/services?applicationId=`, `GET /api/services/{id}`, `GET /api/services/{id}/checks` | Authenticated | List (app-filtered), service metadata/details, probe history |
+| Services | `POST /api/services`, `PATCH /api/services/{id}`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/probe`, `POST /api/services/{id}/scrape-prometheus` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Register, update config/metadata, toggle, manual probe, Prometheus `/metrics` scrape (also `/api/v1/services`) |
 | Dependencies | `GET /api/services/dependencies`, `GET /api/services/{id}/blast-radius` | Authenticated | Topology & BFS blast radius |
 | Dependencies | `POST /api/services/dependencies`, `DELETE /api/services/dependencies/{id}` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Manage DAG edges |
 | Incidents | `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/incidents/{id}/events` | Authenticated | List, inspect, timeline |
@@ -37,11 +37,13 @@
 | Ingestion Auth | `GET /api/v1/ingestion/whoami` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Verify application API key |
 | Audit Logs (v1) | `GET /api/v1/audit-logs?action=&page=0&size=50` | `ORGANIZATION_OWNER`, `ADMIN` | Paginated tenant audit trail |
 | Telemetry Metrics (v1) | `POST /api/v1/telemetry/metrics`, `POST /api/v1/telemetry/metrics/batch` | `X-LiveOps-Key` (`ROLE_INGESTION`, rate-limited) | Single & chunked batch metric ingestion (`202` / `207` partial errors) |
+| Telemetry OTLP (v1) | `POST /api/v1/telemetry/otel/metrics`, `POST /api/v1/telemetry/otel/logs` | `X-LiveOps-Key` (`ROLE_INGESTION`, rate-limited) | OpenTelemetry OTLP-JSON metrics and structured log records ingestion |
+| Telemetry Prom (v1) | `POST /api/v1/telemetry/prometheus/{serviceId}` | `X-LiveOps-Key` (`ROLE_INGESTION`, `text/plain`) | Prometheus 0.0.4 exposition text parser & batch ingestion |
 | Telemetry Logs (v1) | `POST /api/v1/telemetry/logs`, `POST /api/v1/telemetry/logs/batch` | `X-LiveOps-Key` (`ROLE_INGESTION`, rate-limited) | Single & chunked batch structured log ingestion (`202` / `207` partial errors) |
 | Telemetry Alerts (v1) | `POST /api/v1/telemetry/alerts` | `X-LiveOps-Key` + optional `Idempotency-Key` | Authenticated idempotent alert ingestion -> incident lifecycle |
 | Alertmanager v4 (v1) | `POST /api/v1/webhooks/alertmanager/{serviceKey}` | `serviceKey` (+ optional `X-LiveOps-Key` check) | Idempotent Alertmanager v4 webhook (`firing`/`resolved`, deduplicates retries) |
 | Alertmanager API (v1) | `POST /api/v1/webhooks/alertmanager` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Key-authenticated Alertmanager v4 ingestion mapped via `labels.service_key`/`service` |
-| Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, alert history, and Z-score baseline anomalies |
+| Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/metrics/names`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, metric discovery, alert history, and baseline anomalies |
 
 ---
 

@@ -25,7 +25,7 @@ erDiagram
 
 ---
 
-## 2. Implemented Tables (`V1`–`V6`)
+## 2. Implemented Tables (`V1`–`V7`)
 
 | Migration | Table | Primary Key | Foreign Keys | Key Indexes & Unique Constraints |
 |---|---|---|---|---|
@@ -53,6 +53,7 @@ erDiagram
 | `V6` | `service_logs` | `id (UUID)` | `tenant_id`, `application_id`, `service_id -> monitored_services(id)` | `chk_service_log_level`, `idx_logs_tenant_service_time`, `idx_logs_tenant_level_time`, `idx_logs_ingested_at` |
 | `V6` | `alert_records` | `id (UUID)` | `tenant_id`, `application_id`, `service_id`, `incident_id` | `UNIQUE (tenant_id, idempotency_key)`, `chk_alert_status`, `idx_alerts_tenant_service_time`, `idx_alerts_tenant_fp_status`, `idx_alerts_received_at` |
 | `V6` | `anomaly_detections` | `id (UUID)` | `tenant_id`, `application_id`, `service_id -> monitored_services(id)` | `idx_anomaly_tenant_service_time`, `idx_anomaly_detected_at` |
+| `V7` | `monitored_services` (metadata & OTel/Prom) | — | — | Adds `tier`, `runtime`, `version_tag`, `prometheus_scrape_url`, `metadata_json` |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.

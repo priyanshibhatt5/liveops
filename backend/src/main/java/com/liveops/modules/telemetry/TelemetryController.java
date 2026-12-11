@@ -22,10 +22,16 @@ public class TelemetryController {
 
     private final TelemetryService telemetryService;
     private final BaselineAnomalyService anomalyService;
+    private final OtelAndPrometheusService otelPromService;
 
-    public TelemetryController(TelemetryService telemetryService, BaselineAnomalyService anomalyService) {
+    public TelemetryController(
+            TelemetryService telemetryService,
+            BaselineAnomalyService anomalyService,
+            OtelAndPrometheusService otelPromService
+    ) {
         this.telemetryService = telemetryService;
         this.anomalyService = anomalyService;
+        this.otelPromService = otelPromService;
     }
 
     @PostMapping("/metrics")
@@ -81,6 +87,48 @@ public class TelemetryController {
             @RequestParam(defaultValue = "100") int limit
     ) {
         return telemetryService.queryMetrics(principal.tenantId(), serviceId, metricName, from, to, limit);
+    }
+
+    @GetMapping("/metrics/names")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER', 'VIEWER')")
+    public List<String> listMetricNames(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @RequestParam UUID serviceId
+    ) {
+        return telemetryService.listMetricNames(principal.tenantId(), serviceId);
+    }
+
+    @PostMapping("/otel/metrics")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize("hasRole('INGESTION')")
+    public BatchIngestionResult ingestOtlpMetrics(
+            @AuthenticationPrincipal ApiKeyPrincipal principal,
+            @RequestParam(required = false) UUID serviceId,
+            @RequestBody String rawOtlpJson
+    ) {
+        return otelPromService.ingestOtlpMetrics(principal, serviceId, rawOtlpJson);
+    }
+
+    @PostMapping("/otel/logs")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize("hasRole('INGESTION')")
+    public BatchIngestionResult ingestOtlpLogs(
+            @AuthenticationPrincipal ApiKeyPrincipal principal,
+            @RequestParam(required = false) UUID serviceId,
+            @RequestBody String rawOtlpJson
+    ) {
+        return otelPromService.ingestOtlpLogs(principal, serviceId, rawOtlpJson);
+    }
+
+    @PostMapping(value = "/prometheus/{serviceId}", consumes = {"text/plain", "text/plain;version=0.0.4", "*/*"})
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize("hasRole('INGESTION')")
+    public BatchIngestionResult ingestPrometheusText(
+            @AuthenticationPrincipal ApiKeyPrincipal principal,
+            @PathVariable UUID serviceId,
+            @RequestBody String expositionText
+    ) {
+        return otelPromService.ingestPrometheusText(principal, serviceId, expositionText);
     }
 
     @GetMapping("/logs")

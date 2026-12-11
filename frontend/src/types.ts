@@ -1,8 +1,23 @@
 export type Role = 'ORGANIZATION_OWNER' | 'ADMIN' | 'ENGINEER' | 'VIEWER';
+export type WorkspaceTab =
+  | 'overview'
+  | 'applications'
+  | 'services'
+  | 'topology'
+  | 'telemetry'
+  | 'incidents'
+  | 'runbooks'
+  | 'analytics'
+  | 'team';
 export type ServiceHealthStatus = 'UNKNOWN' | 'HEALTHY' | 'DEGRADED' | 'DOWN';
 export type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
 export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
-export type IncidentSource = 'HEALTH_CHECK' | 'WEBHOOK' | 'MANUAL';
+export type IncidentSource =
+  | 'HEALTH_CHECK'
+  | 'WEBHOOK'
+  | 'ALERTMANAGER'
+  | 'TELEMETRY_ALERT'
+  | 'MANUAL';
 export type IncidentEventType =
   | 'CREATED'
   | 'ACKNOWLEDGED'
@@ -50,15 +65,19 @@ export interface ApplicationView {
   createdAt: string;
 }
 
+export interface ApiKeyMetadata {
+  id: string;
+  applicationId: string;
+  name: string;
+  keyPrefix: string;
+  active: boolean;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
 export interface CreatedApiKeyView {
-  metadata: {
-    id: string;
-    applicationId: string;
-    name: string;
-    keyPrefix: string;
-    active: boolean;
-    createdAt: string;
-  };
+  metadata: ApiKeyMetadata;
   rawKey: string;
 }
 
@@ -76,7 +95,85 @@ export interface ServiceView {
   lastError: string | null;
   enabled: boolean;
   githubRepo: string | null;
+  applicationId: string | null;
+  tier: string;
+  runtime: string | null;
+  versionTag: string | null;
+  prometheusScrapeUrl: string | null;
+  metadataJson: string | null;
   createdAt: string;
+}
+
+export interface MetricSampleView {
+  id: string;
+  tenantId: string;
+  applicationId: string;
+  serviceId: string;
+  metricName: string;
+  value: number;
+  unit: string;
+  labelsJson: string;
+  recordedAt: string;
+  ingestedAt: string;
+}
+
+export interface ServiceLogView {
+  id: string;
+  tenantId: string;
+  applicationId: string;
+  serviceId: string;
+  level: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'FATAL';
+  message: string;
+  traceId: string | null;
+  spanId: string | null;
+  attributesJson: string;
+  loggedAt: string;
+  ingestedAt: string;
+}
+
+export interface AlertRecordView {
+  id: string;
+  tenantId: string;
+  applicationId: string | null;
+  serviceId: string | null;
+  incidentId: string | null;
+  idempotencyKey: string;
+  fingerprint: string;
+  source: string;
+  status: 'FIRING' | 'RESOLVED';
+  severity: IncidentSeverity;
+  alertName: string;
+  summary: string | null;
+  description: string | null;
+  startsAt: string;
+  endsAt: string | null;
+  receivedAt: string;
+  duplicate: boolean;
+}
+
+export interface AnomalyDetectionView {
+  id: string;
+  tenantId: string;
+  applicationId: string;
+  serviceId: string;
+  metricName: string;
+  anomalyScore: number;
+  isAnomaly: boolean;
+  confidence: number;
+  detectorType: string;
+  modelVersion: string;
+  contributingFeaturesJson: string;
+  fallbackUsed: boolean;
+  detectedAt: string;
+}
+
+export interface BatchIngestionResult {
+  receivedCount: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  acceptedIds: string[];
+  errors: Array<{ index: number; message: string }>;
+  correlationId: string;
 }
 
 export interface HealthCheckLogView {

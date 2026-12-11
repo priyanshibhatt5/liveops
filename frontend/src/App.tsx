@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   BarChart3,
   Bell,
   BellRing,
@@ -23,11 +22,14 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { createLiveOpsStompClient } from './ws';
+import { ApplicationsPanel } from './components/ApplicationsPanel';
 import { DependencyGraph } from './components/DependencyGraph';
 import { IncidentReplay } from './components/IncidentReplay';
 import { OverviewBento } from './components/OverviewBento';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
+import { ServicesPanel } from './components/ServicesPanel';
+import { TelemetryPanel } from './components/TelemetryPanel';
 import type {
   AnalyticsView,
   ApplicationView,
@@ -35,7 +37,6 @@ import type {
   BlastRadiusView,
   EscalationPolicyView,
   GitHubActivityView,
-  HealthCheckLogView,
   IncidentEventView,
   IncidentSeverity,
   IncidentStatus,
@@ -50,6 +51,7 @@ import type {
   ServiceView,
   TeamView,
   UserView,
+  WorkspaceTab,
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'liveops_token';
@@ -85,9 +87,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   // Workspace data
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'incidents' | 'services' | 'topology' | 'runbooks' | 'analytics' | 'team'
-  >('overview');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('overview');
+  const [appFilterForServices, setAppFilterForServices] = useState<string>('ALL');
+  const [telemetryServiceId, setTelemetryServiceId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [services, setServices] = useState<ServiceView[]>([]);
@@ -110,18 +112,15 @@ export default function App() {
   const [replayVisibleCount, setReplayVisibleCount] = useState<number | null>(null);
   const [chatText, setChatText] = useState('');
 
-  // Service creation & logs
-  const [showServiceForm, setShowServiceForm] = useState(false);
-  const [svcName, setSvcName] = useState('');
-  const [svcUrl, setSvcUrl] = useState('http://localhost:8080/actuator/health');
-  const [svcInterval, setSvcInterval] = useState(30);
-  const [svcThreshold, setSvcThreshold] = useState(2);
-  const [svcRepo, setSvcRepo] = useState('');
-  const [svcGhSecret, setSvcGhSecret] = useState('');
-  const [selectedServiceLogs, setSelectedServiceLogs] = useState<{
-    serviceName: string;
-    logs: HealthCheckLogView[];
-  } | null>(null);
+  // Team member & org team creation
+  const [teams, setTeams] = useState<TeamView[]>([]);
+  const [applications, setApplications] = useState<ApplicationView[]>([]);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamDesc, setNewTeamDesc] = useState('');
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberPassword, setMemberPassword] = useState('Password123!');
+  const [memberRole, setMemberRole] = useState<Role>('ENGINEER');
 
   // Manual incident creation
   const [showIncidentForm, setShowIncidentForm] = useState(false);
@@ -149,16 +148,6 @@ export default function App() {
   const [chType, setChType] = useState<'SLACK' | 'WEBHOOK' | 'EMAIL'>('EMAIL');
   const [chTarget, setChTarget] = useState('oncall@acme.io');
   const [chSeverity, setChSeverity] = useState<IncidentSeverity>('HIGH');
-
-  // Team member & org team creation
-  const [teams, setTeams] = useState<TeamView[]>([]);
-  const [, setApplications] = useState<ApplicationView[]>([]);
-  const [newTeamName, setNewTeamName] = useState('');
-  const [newTeamDesc, setNewTeamDesc] = useState('');
-  const [memberName, setMemberName] = useState('');
-  const [memberEmail, setMemberEmail] = useState('');
-  const [memberPassword, setMemberPassword] = useState('Password123!');
-  const [memberRole, setMemberRole] = useState<Role>('ENGINEER');
 
   const canAdmin = user?.role === 'ORGANIZATION_OWNER' || user?.role === 'ADMIN';
   const canMutate = canAdmin || user?.role === 'ENGINEER';
@@ -355,29 +344,6 @@ export default function App() {
     setMembers([]);
     setTeams([]);
     setSelectedIncidentId(null);
-  };
-
-  const handleCreateService = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    setError(null);
-    try {
-      const created = await api.createService(token, {
-        name: svcName,
-        healthUrl: svcUrl,
-        checkIntervalSeconds: svcInterval,
-        failureThreshold: svcThreshold,
-        githubRepo: svcRepo || null,
-        githubWebhookSecret: svcGhSecret || null,
-      });
-      setServices((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
-      setSvcName('');
-      setSvcRepo('');
-      setSvcGhSecret('');
-      setShowServiceForm(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create service');
-    }
   };
 
   const handleCreateIncident = async (e: React.FormEvent) => {
@@ -645,17 +611,34 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`nav-pill-btn ${activeTab === 'applications' ? 'active' : ''}`}
+            onClick={() => setActiveTab('applications')}
+          >
+            Apps ({applications.length})
+          </button>
+          <button
+            type="button"
             className={`nav-pill-btn ${activeTab === 'services' ? 'active' : ''}`}
-            onClick={() => setActiveTab('services')}
+            onClick={() => {
+              setAppFilterForServices('ALL');
+              setActiveTab('services');
+            }}
           >
             Services ({services.length})
+          </button>
+          <button
+            type="button"
+            className={`nav-pill-btn ${activeTab === 'telemetry' ? 'active' : ''}`}
+            onClick={() => setActiveTab('telemetry')}
+          >
+            Telemetry
           </button>
           <button
             type="button"
             className={`nav-pill-btn ${activeTab === 'topology' ? 'active' : ''}`}
             onClick={() => setActiveTab('topology')}
           >
-            SLA &amp; Topology
+            Topology
           </button>
           <button
             type="button"
@@ -1085,188 +1068,52 @@ export default function App() {
           </section>
         )}
 
-        {activeTab === 'services' && (
-          <section className="card">
-            <div className="card-header">
-              <h2 className="card-title">
-                <Activity size={17} /> Monitored Services & Health Checks
-              </h2>
-              {canMutate && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => setShowServiceForm((v) => !v)}
-                >
-                  <Plus size={14} /> Register Service
-                </button>
-              )}
-            </div>
+        {activeTab === 'applications' && token && (
+          <ApplicationsPanel
+            token={token}
+            applications={applications}
+            services={services}
+            teams={teams}
+            canMutate={canMutate}
+            canAdmin={canAdmin}
+            onApplicationCreated={(app) =>
+              setApplications((prev) => [app, ...prev.filter((a) => a.id !== app.id)])
+            }
+            onSelectApplicationServices={(appId) => {
+              setAppFilterForServices(appId);
+              setActiveTab('services');
+            }}
+          />
+        )}
 
-            {showServiceForm && (
-              <form className="inline-form" onSubmit={handleCreateService}>
-                <input
-                  className="input"
-                  placeholder="Service name (e.g. Auth API)"
-                  required
-                  value={svcName}
-                  onChange={(e) => setSvcName(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="Health endpoint URL"
-                  required
-                  value={svcUrl}
-                  onChange={(e) => setSvcUrl(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="number"
-                  min={5}
-                  max={3600}
-                  value={svcInterval}
-                  onChange={(e) => setSvcInterval(Number(e.target.value))}
-                  title="Check interval (seconds)"
-                />
-                <input
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={svcThreshold}
-                  onChange={(e) => setSvcThreshold(Number(e.target.value))}
-                  title="Failure threshold"
-                />
-                <input
-                  className="input"
-                  placeholder="GitHub repo (owner/repo)"
-                  value={svcRepo}
-                  onChange={(e) => setSvcRepo(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="GitHub webhook secret (optional)"
-                  value={svcGhSecret}
-                  onChange={(e) => setSvcGhSecret(e.target.value)}
-                />
-                <button className="btn btn-sm" type="submit">
-                  Save Service
-                </button>
-              </form>
-            )}
+        {activeTab === 'services' && token && (
+          <ServicesPanel
+            token={token}
+            services={services}
+            applications={applications}
+            initialAppFilter={appFilterForServices}
+            canMutate={canMutate}
+            onServiceCreated={(svc) =>
+              setServices((prev) => [svc, ...prev.filter((s) => s.id !== svc.id)])
+            }
+            onServiceUpdated={(svc) =>
+              setServices((prev) => prev.map((s) => (s.id === svc.id ? svc : s)))
+            }
+            onSimulateWebhook={handleSimulateWebhook}
+            onSimulateGithubPush={handleSimulateGithubPush}
+            onOpenTelemetry={(svcId) => {
+              setTelemetryServiceId(svcId);
+              setActiveTab('telemetry');
+            }}
+          />
+        )}
 
-            <div className="list">
-              {services.length === 0 ? (
-                <div className="muted">
-                  No services registered yet. Add one (try{' '}
-                  <span className="mono">http://localhost:8080/actuator/health</span> or a failing URL to test auto-incident creation!).
-                </div>
-              ) : (
-                services.map((svc) => (
-                  <div key={svc.id} className="item-card" style={{ cursor: 'default' }}>
-                    <div className="row-between" style={{ marginBottom: 6 }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <strong>{svc.name}</strong>
-                        <span className={`badge health-${svc.currentStatus}`}>
-                          {svc.currentStatus}
-                        </span>
-                        {svc.githubRepo && <span className="pill">{svc.githubRepo}</span>}
-                        {!svc.enabled && <span className="pill">PAUSED</span>}
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {canMutate && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => token && api.probeService(token, svc.id)}
-                            >
-                              <RefreshCw size={13} /> Probe Now
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => handleSimulateWebhook(svc)}
-                            >
-                              Simulate Alert
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleSimulateGithubPush(svc)}
-                            >
-                              <GitCommit size={13} /> Simulate Commit
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                token && api.toggleService(token, svc.id, !svc.enabled)
-                              }
-                            >
-                              {svc.enabled ? 'Pause' : 'Resume'}
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={async () => {
-                            if (!token) return;
-                            const logs = await api.listServiceChecks(token, svc.id);
-                            setSelectedServiceLogs({ serviceName: svc.name, logs });
-                          }}
-                        >
-                          Logs
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="muted mono" style={{ marginBottom: 4 }}>
-                      GET {svc.healthUrl} · Interval {svc.checkIntervalSeconds}s · Threshold{' '}
-                      {svc.consecutiveFailures}/{svc.failureThreshold}
-                    </div>
-                    <div className="muted mono">
-                      Alert Webhook: POST /api/webhooks/alerts/{svc.serviceKey} · GitHub Webhook: /api/webhooks/github/{svc.serviceKey}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {selectedServiceLogs && (
-              <div style={{ marginTop: 18 }}>
-                <div className="row-between" style={{ marginBottom: 8 }}>
-                  <strong>Recent Health Checks: {selectedServiceLogs.serviceName}</strong>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setSelectedServiceLogs(null)}
-                  >
-                    Close
-                  </button>
-                </div>
-                <div className="list">
-                  {selectedServiceLogs.logs.map((l) => (
-                    <div key={l.id} className="event-row row-between">
-                      <span>
-                        <span
-                          className={`badge ${
-                            l.healthy ? 'health-HEALTHY' : 'health-DOWN'
-                          }`}
-                        >
-                          {l.healthy ? 'OK' : 'FAIL'}
-                        </span>{' '}
-                        <span className="mono">{l.message}</span>
-                      </span>
-                      <span className="muted mono">
-                        {l.latencyMs} ms · {formatTime(l.checkedAt)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
+        {activeTab === 'telemetry' && token && (
+          <TelemetryPanel
+            token={token}
+            services={services}
+            initialServiceId={telemetryServiceId}
+          />
         )}
 
         {activeTab === 'topology' && (

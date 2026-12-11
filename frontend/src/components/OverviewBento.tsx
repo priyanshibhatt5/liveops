@@ -16,6 +16,7 @@ import type {
   RunbookView,
   ServiceView,
   UserView,
+  WorkspaceTab,
 } from '../types';
 
 interface OverviewBentoProps {
@@ -26,9 +27,7 @@ interface OverviewBentoProps {
   members: UserView[];
   outboxEvents: OutboxEventView[];
   runbooks: RunbookView[];
-  onNavigate: (
-    tab: 'overview' | 'incidents' | 'services' | 'topology' | 'runbooks' | 'analytics' | 'team'
-  ) => void;
+  onNavigate: (tab: WorkspaceTab) => void;
   onSelectIncident: (incidentId: string) => void;
   onQuickDeclare: (title: string) => void;
 }
