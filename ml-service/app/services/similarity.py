@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 import numpy as np
+from sklearn.cluster import AgglomerativeClustering
 
 from ..config import MODEL_VERSION, LazyModelBundle
 from ..schemas import (
@@ -38,7 +39,6 @@ def normalize_incident_text(item: FingerprintInput | dict) -> tuple[str, list[st
     raw = f"{service} {title} {desc} {logs} {labels}".lower()
     cleaned = NOISE_PATTERN.sub(" ", raw)
     tokens = [tok for tok in re.findall(r"[a-z][a-z0-9_-]{1,32}", cleaned)]
-    # Keep deterministic unique tokens in first-seen order for signature stability
     seen: dict[str, int] = {}
     for tok in tokens:
         seen[tok] = seen.get(tok, 0) + 1
@@ -72,6 +72,25 @@ def compute_fingerprint(request: FingerprintInput, bundle: LazyModelBundle) -> F
     )
 
 
+def _assign_clusters(cand_vecs: np.ndarray) -> tuple[list[str], int]:
+    n = cand_vecs.shape[0]
+    if n == 0:
+        return [], 0
+    if n == 1:
+        return ["cluster-0"], 1
+    # Guard zero-norm rows so cosine metric never divides by 0
+    norms = np.linalg.norm(cand_vecs, axis=1, keepdims=True)
+    safe_vecs = np.where(norms > 1e-8, cand_vecs / np.where(norms > 1e-8, norms, 1.0), 1e-4)
+    clustering = AgglomerativeClustering(
+        n_clusters=None,
+        metric="cosine",
+        linkage="average",
+        distance_threshold=0.65,
+    )
+    labels = clustering.fit_predict(safe_vecs)
+    return [f"cluster-{int(lbl)}" for lbl in labels], int(len(set(labels.tolist())))
+
+
 def find_similar_incidents(
     request: SimilarIncidentsRequest,
     bundle: LazyModelBundle,
@@ -79,13 +98,14 @@ def find_similar_incidents(
     if not request.candidates:
         return SimilarIncidentsResponse(
             matches=[],
+            clusterCount=0,
             insufficientData=True,
             uncertainty=1.0,
             modelVersion=MODEL_VERSION,
         )
 
     bundle.ensure_loaded()
-    target_sig, target_tokens = normalize_incident_text(request.target)
+    _, target_tokens = normalize_incident_text(request.target)
     target_token_set = set(target_tokens)
     target_text = (
         f"{request.target.serviceName} {request.target.title} "
@@ -98,11 +118,13 @@ def find_similar_incidents(
     ]
     matrix = bundle.tfidf_vectorizer.transform([target_text, *candidate_texts]).toarray()
     target_vec = matrix[0]
+    cand_matrix = matrix[1:]
+    cluster_labels, cluster_count = _assign_clusters(cand_matrix)
     target_norm = float(np.linalg.norm(target_vec))
 
     matches: list[SimilarIncidentMatch] = []
     for idx, cand in enumerate(request.candidates):
-        cand_vec = matrix[idx + 1]
+        cand_vec = cand_matrix[idx]
         cand_norm = float(np.linalg.norm(cand_vec))
         cosine = float(np.dot(target_vec, cand_vec) / (target_norm * cand_norm)) if target_norm > 0 and cand_norm > 0 else 0.0
 
@@ -123,8 +145,17 @@ def find_similar_incidents(
         if combined < 0.08:
             continue
 
+        evidence = [
+            f"TF-IDF cosine={cosine:.2f}",
+            f"Token Jaccard={jaccard:.2f}",
+        ]
+        if same_service_bonus > 0:
+            evidence.append(f"Same service ({cand.serviceName})")
+        if cand.resolvedAt:
+            evidence.append(f"Resolved at {cand.resolvedAt}")
+
         rationale = (
-            f"Shared {len(shared)} token(s)"
+            f"Cluster {cluster_labels[idx]}: Shared {len(shared)} token(s)"
             + (f", same service ({cand.serviceName})" if same_service_bonus > 0 else "")
             + f" (TF-IDF cosine={cosine:.2f}, Jaccard={jaccard:.2f})."
         )
@@ -135,6 +166,9 @@ def find_similar_incidents(
                 title=cand.title,
                 similarityScore=round(combined, 4),
                 sharedTokens=shared[:8],
+                resolutionNote=cand.resolutionNote,
+                evidence=evidence,
+                clusterId=cluster_labels[idx],
                 rationale=rationale,
             )
         )
@@ -146,6 +180,7 @@ def find_similar_incidents(
 
     return SimilarIncidentsResponse(
         matches=top_matches,
+        clusterCount=cluster_count,
         insufficientData=len(top_matches) == 0,
         uncertainty=uncertainty,
         modelVersion=MODEL_VERSION,

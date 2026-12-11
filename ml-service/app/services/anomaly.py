@@ -79,6 +79,16 @@ def detect_metric_anomaly(
             vector[idx] = float(aux_val)
             mapped_features[slot] = float(aux_val)
 
+    explicit_overrides = {
+        "order_latency_ms": request.latencyMs,
+        "error_rate_pct": request.errorRate,
+    }
+    for slot, maybe_val in explicit_overrides.items():
+        if maybe_val is not None:
+            idx = FEATURE_NAMES.index(slot)
+            vector[idx] = float(maybe_val)
+            mapped_features[slot] = float(maybe_val)
+
     scaled_vec = bundle.anomaly_scaler.transform(vector.reshape(1, -1))
     decision = float(bundle.isolation_forest.decision_function(scaled_vec)[0])
     iso_pred = int(bundle.isolation_forest.predict(scaled_vec)[0])

@@ -14,19 +14,34 @@ def estimate_recurrence_risk(
     request: RecurrenceRiskRequest,
     bundle: LazyModelBundle,
 ) -> RecurrenceRiskResponse:
+    # Transparent deterministic rule-based heuristic available whenever history is sparse
+    rule_score = min(
+        0.95,
+        0.10
+        + 0.08 * min(request.pastIncidentCount30d, 6)
+        + 0.14 * min(request.reopenedCount, 3)
+        + 0.08 * min(request.recentConfigChangesCount, 3)
+        + 0.05 * min(request.anomalyCount24h, 4),
+    )
+    rule_band = "HIGH" if rule_score >= 0.70 else ("MEDIUM" if rule_score >= 0.40 else "LOW")
+
     if request.pastIncidentCount30d < MIN_INDEPENDENT_HISTORIES or request.resolvedCount30d < MIN_RESOLVED_HISTORIES:
         return RecurrenceRiskResponse(
             recurrenceProbability=None,
             confidenceInterval=None,
             riskBand="INSUFFICIENT_DATA",
+            scoringMode="RULE_BASED_HEURISTIC",
+            ruleBasedScore=round(rule_score, 4),
+            ruleBasedBand=rule_band,
             insufficientData=True,
             fallbackUsed=True,
             contributingFactors=[
                 f"Observed {request.pastIncidentCount30d} incident(s) ({request.resolvedCount30d} resolved) in 30d; "
-                f"conservative threshold requires >= {MIN_INDEPENDENT_HISTORIES} total and >= {MIN_RESOLVED_HISTORIES} resolved histories."
+                f"ML model requires >= {MIN_INDEPENDENT_HISTORIES} total and >= {MIN_RESOLVED_HISTORIES} resolved histories. "
+                f"Transparent rule-based triage score={rule_score:.2f} ({rule_band})."
             ],
             disclaimer=(
-                "Synthetic training covers only 7 ShopFlow fault profiles; refusing predictive probability without sufficient independent history."
+                "RULE_BASED_HEURISTIC active due to insufficient labelled history; ML probability withheld rather than fabricated."
             ),
             modelVersion=MODEL_VERSION,
         )
@@ -54,12 +69,7 @@ def estimate_recurrence_risk(
     ci_low = round(max(0.0, prob - half_width), 4)
     ci_high = round(min(1.0, prob + half_width), 4)
 
-    if prob >= 0.70:
-        band = "HIGH"
-    elif prob >= 0.40:
-        band = "MEDIUM"
-    else:
-        band = "LOW"
+    band = "HIGH" if prob >= 0.70 else ("MEDIUM" if prob >= 0.40 else "LOW")
 
     factors: list[str] = []
     if request.pastIncidentCount30d >= 4:
@@ -79,6 +89,9 @@ def estimate_recurrence_risk(
         recurrenceProbability=round(prob, 4),
         confidenceInterval=[ci_low, ci_high],
         riskBand=band,
+        scoringMode="ML_LOGISTIC_REGRESSION",
+        ruleBasedScore=round(rule_score, 4),
+        ruleBasedBand=rule_band,
         insufficientData=False,
         fallbackUsed=False,
         contributingFactors=factors,

@@ -29,6 +29,7 @@ import java.util.*;
 public class IncidentIntelligenceService {
 
     private final IncidentRepository incidentRepository;
+    private final IncidentEventRepository eventRepository;
     private final MonitoredServiceRepository serviceRepository;
     private final ServiceDependencyRepository dependencyRepository;
     private final AlertRecordRepository alertRecordRepository;
@@ -45,6 +46,7 @@ public class IncidentIntelligenceService {
 
     public IncidentIntelligenceService(
             IncidentRepository incidentRepository,
+            IncidentEventRepository eventRepository,
             MonitoredServiceRepository serviceRepository,
             ServiceDependencyRepository dependencyRepository,
             AlertRecordRepository alertRecordRepository,
@@ -60,6 +62,7 @@ public class IncidentIntelligenceService {
             ObjectMapper objectMapper
     ) {
         this.incidentRepository = incidentRepository;
+        this.eventRepository = eventRepository;
         this.serviceRepository = serviceRepository;
         this.dependencyRepository = dependencyRepository;
         this.alertRecordRepository = alertRecordRepository;
@@ -189,6 +192,89 @@ public class IncidentIntelligenceService {
         return mlClientService.getModelMetadata(currentCorrelationId());
     }
 
+    @Transactional
+    public ReleaseRiskResponseDto evaluateReleaseRisk(
+            LiveOpsPrincipal principal,
+            EvaluateReleaseRiskRequest request
+    ) {
+        UUID tenantId = principal.tenantId();
+        String serviceName = "tenant-wide";
+        String applicationId = null;
+        int activeAnomalies = 0;
+        if (request.serviceId() != null) {
+            MonitoredService svc = serviceRepository.findByIdAndTenantId(request.serviceId(), tenantId)
+                    .orElseThrow(() -> new NotFoundException("Monitored service not found"));
+            serviceName = svc.getName();
+            if (svc.getApplicationId() != null) {
+                applicationId = svc.getApplicationId().toString();
+            }
+            activeAnomalies = (int) anomalyRepository
+                    .findByTenantIdAndServiceIdOrderByDetectedAtDesc(tenantId, svc.getId(), PageRequest.of(0, 10))
+                    .stream().filter(AnomalyDetection::isAnomaly).count();
+        }
+
+        Map<UUID, String> serviceNames = new HashMap<>();
+        for (MonitoredService svc : serviceRepository.findByTenantIdOrderByCreatedAtDesc(tenantId)) {
+            serviceNames.put(svc.getId(), svc.getName());
+        }
+
+        List<CandidateHistoricalIncidentDto> histCandidates = incidentRepository
+                .findByTenantIdOrderByUpdatedAtDesc(tenantId).stream()
+                .filter(i -> i.getStatus() == IncidentStatus.RESOLVED || request.serviceId() == null || request.serviceId().equals(i.getServiceId()))
+                .limit(30)
+                .map(other -> new CandidateHistoricalIncidentDto(
+                        other.getId().toString(),
+                        other.getServiceId() != null ? serviceNames.getOrDefault(other.getServiceId(), "unknown-service") : "tenant-wide",
+                        other.getTitle(),
+                        other.getDescription(),
+                        other.getSeverity().name(),
+                        other.getFingerprint(),
+                        other.getResolvedAt() != null ? other.getResolvedAt().toString() : null,
+                        resolveNoteForIncident(tenantId, other)
+                ))
+                .toList();
+
+        List<String> changedServices = request.serviceId() != null ? List.of(serviceName) : List.of();
+        ReleaseTestResultsDto testResults = new ReleaseTestResultsDto(
+                request.totalTests() != null ? request.totalTests() : 0,
+                request.passedTests() != null ? request.passedTests() : 0,
+                request.failedTests() != null ? request.failedTests() : 0,
+                request.regressionSuitePassed()
+        );
+        ReleasePolicyDto policy = new ReleasePolicyDto(
+                request.warnThreshold() != null ? request.warnThreshold() : 40.0,
+                request.blockThreshold() != null ? request.blockThreshold() : 70.0,
+                request.requireRegressionPass() == null || request.requireRegressionPass()
+        );
+
+        ReleaseRiskResponseDto result = mlClientService.evaluateReleaseRisk(new ReleaseRiskRequestDto(
+                currentCorrelationId(),
+                tenantId.toString(),
+                applicationId,
+                request.serviceId() != null ? request.serviceId().toString() : null,
+                serviceName,
+                request.versionTag() != null && !request.versionTag().isBlank() ? request.versionTag() : "unreleased",
+                request.commitSha(),
+                changedServices,
+                request.changedFiles() != null ? request.changedFiles() : List.of(),
+                histCandidates,
+                activeAnomalies,
+                testResults,
+                policy
+        ));
+
+        auditService.record(
+                tenantId,
+                principal.userId(),
+                principal.email(),
+                "RELEASE_RISK_EVALUATED",
+                "RELEASE",
+                request.serviceId() != null ? request.serviceId().toString() : "tenant",
+                "version=" + request.versionTag() + ", decision=" + result.decision() + ", score=" + result.riskScore()
+        );
+        return result;
+    }
+
     private IncidentIntelligenceReportView computeAndPersist(UUID tenantId, Incident incident) {
         String correlationId = currentCorrelationId();
         Map<UUID, String> serviceNames = new HashMap<>();
@@ -240,7 +326,7 @@ public class IncidentIntelligenceService {
                         other.getSeverity().name(),
                         other.getFingerprint(),
                         other.getResolvedAt() != null ? other.getResolvedAt().toString() : null,
-                        other.getStatus() == IncidentStatus.RESOLVED ? "Resolved incident" : null
+                        resolveNoteForIncident(tenantId, other)
                 ))
                 .toList();
 
@@ -389,8 +475,9 @@ public class IncidentIntelligenceService {
                 similarRes.matches().stream()
                         .map(m -> new AnnotatedSimilarIncidentView(
                                 m.incidentId(), m.serviceName(), m.title(), m.similarityScore(),
-                                m.sharedTokens(), m.rationale(), null, null))
+                                m.sharedTokens(), m.resolutionNote(), m.evidence(), m.clusterId(), m.rationale(), null, null))
                         .toList(),
+                similarRes.clusterCount(),
                 similarRes.insufficientData(),
                 similarRes.uncertainty(),
                 rootCauseRes.candidates(),
@@ -451,6 +538,7 @@ public class IncidentIntelligenceService {
                 draftReport.serviceName(),
                 draftReport.fingerprint(),
                 draftReport.similarIncidents(),
+                draftReport.similarClusterCount(),
                 draftReport.similarInsufficientData(),
                 draftReport.similarUncertainty(),
                 draftReport.rootCauseCandidates(),
@@ -483,16 +571,27 @@ public class IncidentIntelligenceService {
                     }
                     return new AnnotatedSimilarIncidentView(
                             m.incidentId(), m.serviceName(), m.title(), m.similarityScore(),
-                            m.sharedTokens(), m.rationale(), fb.isHelpful(), fb.getNote());
+                            m.sharedTokens(), m.resolutionNote(), m.evidence(), m.clusterId(), m.rationale(), fb.isHelpful(), fb.getNote());
                 })
                 .toList();
         return new IncidentIntelligenceReportView(
                 report.snapshotId(), report.incidentId(), report.serviceId(), report.serviceName(),
-                report.fingerprint(), annotated, report.similarInsufficientData(), report.similarUncertainty(),
+                report.fingerprint(), annotated, report.similarClusterCount(), report.similarInsufficientData(), report.similarUncertainty(),
                 report.rootCauseCandidates(), report.rootCauseInsufficientData(), report.rootCauseUncertainty(),
                 report.recurrenceRisk(), report.rankedRemediations(), report.modelVersion(),
                 report.fallbackUsed(), report.insufficientData(), report.computedAt()
         );
+    }
+
+    private String resolveNoteForIncident(UUID tenantId, Incident other) {
+        if (other.getStatus() != IncidentStatus.RESOLVED) {
+            return null;
+        }
+        return eventRepository.findByIncidentIdAndTenantIdOrderByCreatedAtAsc(other.getId(), tenantId).stream()
+                .filter(e -> e.getEventType() == IncidentEventType.RESOLVED)
+                .map(IncidentEvent::getMessage)
+                .reduce((first, second) -> second)
+                .orElse("Resolved incident");
     }
 
     private void collectRecentAnomalies(

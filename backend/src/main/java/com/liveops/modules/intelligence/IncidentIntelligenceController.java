@@ -1,6 +1,7 @@
 package com.liveops.modules.intelligence;
 
 import com.liveops.modules.intelligence.IntelligenceDtos.*;
+import com.liveops.modules.intelligence.MlClientService.ReleaseRiskResponseDto;
 import com.liveops.security.LiveOpsPrincipal;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -55,5 +56,14 @@ public class IncidentIntelligenceController {
     @GetMapping({"/api/intelligence/history", "/api/v1/intelligence/history"})
     public List<IntelligenceHistorySummaryView> history(@AuthenticationPrincipal LiveOpsPrincipal principal) {
         return intelligenceService.listHistory(principal.tenantId());
+    }
+
+    @PostMapping({"/api/intelligence/release-risk", "/api/v1/intelligence/release-risk", "/api/v1/deployments/risk-score"})
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
+    public ReleaseRiskResponseDto evaluateReleaseRisk(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @Valid @RequestBody EvaluateReleaseRiskRequest request
+    ) {
+        return intelligenceService.evaluateReleaseRisk(principal, request);
     }
 }

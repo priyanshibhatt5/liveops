@@ -9,6 +9,7 @@ import com.liveops.modules.applications.IngestionApiKeyService.CreatedApiKeyView
 import com.liveops.modules.intelligence.IncidentIntelligenceSnapshotRepository;
 import com.liveops.modules.intelligence.IncidentSimilarityFeedbackRepository;
 import com.liveops.modules.intelligence.IntelligenceDtos.*;
+import com.liveops.modules.intelligence.MlClientService.ReleaseRiskResponseDto;
 import com.liveops.modules.telemetry.TelemetryDtos.BatchMetricRequest;
 import com.liveops.modules.telemetry.TelemetryDtos.IngestMetricRequest;
 import com.liveops.web.dto.AuthDtos.*;
@@ -74,17 +75,20 @@ class IncidentIntelligenceIntegrationTest {
                     return;
                 }
                 respond(exchange, """
-                        {"matches":[{"incidentId":"%s","serviceName":"payment-service","title":"Historical retry storm exhausted DB pool","similarityScore":0.89,"sharedTokens":["retry","pool"],"rationale":"Shared 2 tokens (TF-IDF=0.91)"}],"insufficientData":false,"uncertainty":0.11,"modelVersion":"ml-v1.0.0"}
+                        {"matches":[{"incidentId":"%s","serviceName":"payment-service","title":"Historical retry storm exhausted DB pool","similarityScore":0.89,"sharedTokens":["retry","pool"],"resolutionNote":"Rolled back retry limit","evidence":["TF-IDF cosine=0.89","Same service (payment-service)"],"clusterId":"cluster-0","rationale":"Cluster cluster-0: Shared 2 tokens (TF-IDF=0.89)"}],"clusterCount":1,"insufficientData":false,"uncertainty":0.11,"modelVersion":"ml-v1.0.0"}
                         """.formatted(candidateId));
             });
             mockMlServer.createContext("/ml/v1/incidents/root-cause", exchange -> respond(exchange, """
                     {"candidates":[{"serviceId":null,"serviceName":"database","hypothesis":"Hypothesis: DB pool contention downstream of payment retry storm","score":0.82,"rankingReason":"Ranked via upstream dependency (+0.18), anomaly signal (+0.35)","evidence":["Observed anomaly on db_pool_usage_pct"],"caveat":"Correlational evidence (dependency proximity, anomaly timing, logs, alerts, commits) does not prove root causation."}],"insufficientData":false,"uncertainty":0.18,"modelVersion":"ml-v1.0.0"}
                     """));
             mockMlServer.createContext("/ml/v1/incidents/recurrence-risk", exchange -> respond(exchange, """
-                    {"recurrenceProbability":0.64,"confidenceInterval":[0.48,0.80],"riskBand":"MEDIUM","insufficientData":false,"fallbackUsed":false,"contributingFactors":["High 30d frequency"],"disclaimer":"Synthetic ShopFlow calibration","modelVersion":"ml-v1.0.0"}
+                    {"recurrenceProbability":0.64,"confidenceInterval":[0.48,0.80],"riskBand":"MEDIUM","scoringMode":"ML_LOGISTIC_REGRESSION","ruleBasedScore":0.52,"ruleBasedBand":"MEDIUM","insufficientData":false,"fallbackUsed":false,"contributingFactors":["High 30d frequency"],"disclaimer":"Synthetic ShopFlow calibration","modelVersion":"ml-v1.0.0"}
                     """));
             mockMlServer.createContext("/ml/v1/remediation/rank", exchange -> respond(exchange, """
                     {"rankedActions":[{"runbookId":"00000000-0000-0000-0000-000000000001","title":"Disable Retry Storm","actionLabel":"RESET_RETRY","score":0.91,"historicalSampleCount":0,"historicalSuccessRate":null,"insufficientHistory":true,"rationale":"Insufficient execution history; recommendation only"}],"insufficientData":false,"approvalRequired":true,"executionMode":"RECOMMENDATION_ONLY","modelVersion":"ml-v1.0.0"}
+                    """));
+            mockMlServer.createContext("/ml/v1/deployments/risk-score", exchange -> respond(exchange, """
+                    {"riskScore":84.5,"decision":"BLOCK","confidence":0.93,"uncertainty":0.07,"scoringMode":"HYBRID_POLICY_AND_SIMILARITY","matchedHistoricalIncidents":[],"evidence":["Matched prior retry storm on payment-service","Regression check failed"],"policyViolations":["Regression prevention experiment failed"],"modelVersion":"ml-v1.0.0"}
                     """));
             mockMlServer.start();
         } catch (IOException e) {
@@ -278,6 +282,31 @@ class IncidentIntelligenceIntegrationTest {
         assertNotNull(history);
         assertFalse(history.isEmpty());
 
+        // 7b. Evaluate Release Risk via Spring Boot -> Python ML + cross-tenant service block
+        ReleaseRiskResponseDto relRisk = http.post()
+                .uri("/api/v1/intelligence/release-risk")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantAOwner.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new EvaluateReleaseRiskRequest(
+                        paymentSvc.id(), "v2-bad-retry", "abc1234",
+                        List.of("payment_retry.py"), 10, 9, 1, false, 40.0, 70.0, true))
+                .retrieve()
+                .body(ReleaseRiskResponseDto.class);
+        assertNotNull(relRisk);
+        assertEquals("BLOCK", relRisk.decision());
+        assertEquals("ml-v1.0.0", relRisk.modelVersion());
+
+        HttpClientErrorException crossTenantSvc = assertThrows(HttpClientErrorException.class, () ->
+                http.post()
+                        .uri("/api/v1/intelligence/release-risk")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantBOwner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(new EvaluateReleaseRiskRequest(
+                                paymentSvc.id(), "v2", null, List.of(), 5, 5, 0, true, 40.0, 70.0, true))
+                        .retrieve()
+                        .toBodilessEntity());
+        assertEquals(HttpStatus.NOT_FOUND, crossTenantSvc.getStatusCode());
+
         // 8. Simulate ML outage -> circuit breaker trips -> deterministic Java fallback succeeds gracefully
         forceMlFailure.set(true);
         IncidentIntelligenceReportView fallbackReport = http.post()
@@ -289,7 +318,20 @@ class IncidentIntelligenceIntegrationTest {
         assertTrue(fallbackReport.fallbackUsed());
         assertEquals("java-fallback-v1", fallbackReport.modelVersion());
         assertEquals("INSUFFICIENT_DATA", fallbackReport.recurrenceRisk().riskBand());
+        assertEquals("RULE_BASED_HEURISTIC", fallbackReport.recurrenceRisk().scoringMode());
+        assertNotNull(fallbackReport.recurrenceRisk().ruleBasedScore());
         assertTrue(fallbackReport.recurrenceRisk().insufficientData());
+
+        ReleaseRiskResponseDto fallbackRelease = http.post()
+                .uri("/api/v1/intelligence/release-risk")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantAOwner.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new EvaluateReleaseRiskRequest(
+                        paymentSvc.id(), "v2-clean", "fff111", List.of("README.md"), 8, 8, 0, true, 40.0, 70.0, true))
+                .retrieve()
+                .body(ReleaseRiskResponseDto.class);
+        assertNotNull(fallbackRelease);
+        assertEquals("java-fallback-v1", fallbackRelease.modelVersion());
     }
 
     private AuthResponse register(RestClient http, String email, String orgName) {

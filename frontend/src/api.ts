@@ -10,6 +10,7 @@ import type {
   CreatedApiKeyView,
   DeadLetterEventView,
   EscalationPolicyView,
+  EvaluateReleaseRiskRequest,
   GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
@@ -23,6 +24,7 @@ import type {
   NotificationLogView,
   OnlineResponderView,
   OutboxEventView,
+  ReleaseRiskResponseView,
   Role,
   RoomParticipantView,
   RoomStateView,
@@ -628,4 +630,11 @@ export const api = {
 
   listIntelligenceHistory: (token: string) =>
     request<IntelligenceHistorySummaryView[]>('/api/v1/intelligence/history', {}, token),
+
+  evaluateReleaseRisk: (token: string, body: EvaluateReleaseRiskRequest) =>
+    request<ReleaseRiskResponseView>(
+      '/api/v1/intelligence/release-risk',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
 };

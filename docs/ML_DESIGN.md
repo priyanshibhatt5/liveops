@@ -32,8 +32,11 @@ The Python FastAPI ML service provides measurable, versioned intelligence capabi
 * **Held-Out Synthetic ShopFlow Benchmark (`ml-v1.0.0`, `datasetVersion=shopflow-sim-episodes-v1`, `seed=42`, `eval_report.json`):**
   * **Dataset Composition:** `1440` anomaly samples across `60` episodes (`1008` train / `768` healthy-only fit / `432` test, overall positive rate `0.25`); `200` recurrence episodes (`140` train / `60` test, overall positive rate `0.61`).
   * **IsolationForest Anomaly Detection:** `trainEpisodes=42`, `testEpisodes=18`, `testSamples=432`, `testAnomalies=120`, `precision=0.8818`, `recall=0.8083`, `f1=0.8435`, `falsePositiveRate=0.0417`, `rocAuc=0.9112`, `prAuc=0.8895`. Confusion matrix: `TP=97, FP=13, FN=23, TN=299`. Per-fault recall: `db_pool_exhaustion=1.0` (`36/36`), `latency_spike=1.0` (`36/36`), `payment_timeout=1.0` (`12/12`), `retry_storm=1.0` (`12/12`), `queue_backlog=0.0417` (`1/24`), `healthy FPR=0.0417` (`13/312`).
-  * **TF-IDF Similarity Ranking (`6` held-out paraphrased fault queries):** `top1Accuracy=1.0`, `top3Accuracy=1.0` (`107` vocabulary terms).
-  * **Recurrence Risk Classifier (`LogisticRegression`):** `trainEpisodes=140`, `testEpisodes=60` (`positiveRateTest=0.6333`), `precision=0.9444`, `recall=0.8947`, `f1=0.9189`, `falsePositiveRate=0.0909`, `rocAuc=0.9641`, `prAuc=0.9801`, `brierScore=0.0788`. Confusion matrix: `TP=34, FP=2, FN=4, TN=20`. Conservative runtime guard requires `>= 5` total 30d incidents and `>= 2` resolved incidents (`insufficientData=true` otherwise).
+  * **TF-IDF Similarity & Clustering (`6` held-out paraphrased fault queries):** `top1Accuracy=1.0`, `top3Accuracy=1.0` (`107` vocabulary terms), paired with `AgglomerativeClustering` (`metric="cosine"`, `distance_threshold=0.65`) returning `clusterId`, `resolutionNote`, and `evidence[]`.
+  * **Root-Cause Ranking (`4` propagation scenarios):** `scenarioCount=4`, `top1Accuracy=1.0`, `top3Accuracy=1.0`.
+  * **Recurrence Risk Classifier (`LogisticRegression`):** `trainEpisodes=140`, `testEpisodes=60` (`positiveRateTest=0.6333`), `precision=0.9444`, `recall=0.8947`, `f1=0.9189`, `falsePositiveRate=0.0909`, `rocAuc=0.9641`, `prAuc=0.9801`, `brierScore=0.0788`. Confusion matrix: `TP=34, FP=2, FN=4, TN=20`. When `< 5` total or `< 2` resolved 30d incidents exist, the service switches explicitly to `scoringMode=RULE_BASED_HEURISTIC` (`insufficientData=true`, `recurrenceProbability=null`).
+  * **Release Risk Evaluation (`POST /ml/v1/deployments/risk-score`):** Hybrid similarity + changed-file sensitivity + test/regression outcomes + configurable `warnThreshold`/`blockThreshold`/`requireRegressionPass` returning `ALLOW`/`WARN`/`BLOCK`.
+  * **Protected Training & Evaluation:** `POST /ml/v1/models/train` requires `X-LiveOps-Admin-Key` / `X-LiveOps-ML-Secret` (failing closed `403`/`401` otherwise); `GET /ml/v1/models/evaluation` returns the persisted evaluation report.
   * **Root-Cause & Remediation Integrity:** Root-cause ranking scores topology edges, anomalies, error/warn logs (`logSignals`), firing alerts (`alertSignals`), GitHub commits, and historical matches, emitting explicit `rankingReason`, `observedEvidence`, `hypothesis`, and correlational caveats. Zero-history remediation runbooks explicitly emit `insufficientHistory=true`, `historicalSampleCount=0`, `historicalSuccessRate=null`, `executionMode=RECOMMENDATION_ONLY`, and `approvalRequired=true`.
 * **Caveat:** Evaluation metrics measure held-out synthetic ShopFlow fault-injection episodes (7 profiles), not production tenant traffic. Notice gradual `queue_backlog` exhibits low recall (`0.0417`) under multivariate latency/error-centric `IsolationForest` without dedicated backlog-trend features.
 
@@ -43,3 +46,40 @@ The Python FastAPI ML service provides measurable, versioned intelligence capabi
 * **Authentication & Tenant Isolation:** Java enforces JWT/RBAC (`IncidentIntelligenceController`), loads only tenant-scoped entities from PostgreSQL/H2, and forwards requests over HTTP/1.1 (`HttpClient.Version.HTTP_1_1` to avoid Uvicorn `h2c` upgrade rejections) with `X-LiveOps-ML-Secret` and `X-Correlation-Id`.
 * **Timeouts & Circuit Breaker:** Connect timeout `1000ms`, read timeout `6000ms` (allowing lazy scikit-learn artifact load on 4 GB hardware), 1 retry, and an atomic circuit breaker (opens after `3` consecutive failures for `30s`).
 * **Graceful Fallbacks:** When `liveops.ml.enabled=false`, ML returns `insufficientData`, or the circuit breaker opens, `BaselineAnomalyService` uses deterministic `BASELINE_ZSCORE_FALLBACK` (`>= 10` samples), and `MlClientService` falls back cleanly to `java-fallback-v1` (SHA-256 normalized signature, lexical Jaccard matching, topological heuristic scoring, deterministic risk score).
+
+---
+
+## 5. Documented Sample Requests
+
+### Anomaly Detection (`POST /ml/v1/anomaly/detect`)
+```json
+{
+  "tenantId": "t-1",
+  "serviceId": "svc-payment",
+  "metricName": "order_latency_ms",
+  "timestamp": "2026-12-11T10:00:00Z",
+  "latencyMs": 720.0,
+  "errorRate": 45.0,
+  "requestVolume": 120.0,
+  "cpuUsage": 88.0,
+  "memoryUsage": 79.0,
+  "history": [{"value": 24.0}, {"value": 25.0}],
+  "currentSample": {"value": 720.0}
+}
+```
+
+### Release Risk (`POST /ml/v1/deployments/risk-score` & Spring Boot `/api/v1/intelligence/release-risk`)
+```json
+{
+  "serviceId": "84065eb6-94a5-47cb-ba12-bfbf6540f905",
+  "versionTag": "v2-retry-fix",
+  "changedFiles": ["services/payment_retry_pool.py", "config/db_pool.yml"],
+  "totalTests": 12,
+  "passedTests": 11,
+  "failedTests": 1,
+  "regressionSuitePassed": false,
+  "warnThreshold": 40,
+  "blockThreshold": 70,
+  "requireRegressionPass": true
+}
+```

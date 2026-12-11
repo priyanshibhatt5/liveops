@@ -96,11 +96,15 @@ public class MlClientService {
             String title,
             double similarityScore,
             List<String> sharedTokens,
+            String resolutionNote,
+            List<String> evidence,
+            String clusterId,
             String rationale
     ) {}
 
     public record SimilarIncidentsResponseDto(
             List<SimilarIncidentMatchDto> matches,
+            int clusterCount,
             boolean insufficientData,
             double uncertainty,
             String modelVersion
@@ -196,6 +200,9 @@ public class MlClientService {
             Double recurrenceProbability,
             List<Double> confidenceInterval,
             String riskBand,
+            String scoringMode,
+            Double ruleBasedScore,
+            String ruleBasedBand,
             boolean insufficientData,
             boolean fallbackUsed,
             List<String> contributingFactors,
@@ -240,6 +247,47 @@ public class MlClientService {
             boolean insufficientData,
             boolean approvalRequired,
             String executionMode,
+            String modelVersion
+    ) {}
+
+    public record ReleaseTestResultsDto(
+            int totalTests,
+            int passedTests,
+            int failedTests,
+            Boolean regressionSuitePassed
+    ) {}
+
+    public record ReleasePolicyDto(
+            double warnThreshold,
+            double blockThreshold,
+            boolean requireRegressionPass
+    ) {}
+
+    public record ReleaseRiskRequestDto(
+            String correlationId,
+            String tenantId,
+            String applicationId,
+            String serviceId,
+            String serviceName,
+            String versionTag,
+            String commitSha,
+            List<String> changedServices,
+            List<String> changedFiles,
+            List<CandidateHistoricalIncidentDto> historicalIncidents,
+            int activeAnomaliesCount,
+            ReleaseTestResultsDto testResults,
+            ReleasePolicyDto policy
+    ) {}
+
+    public record ReleaseRiskResponseDto(
+            double riskScore,
+            String decision,
+            double confidence,
+            double uncertainty,
+            String scoringMode,
+            List<SimilarIncidentMatchDto> matchedHistoricalIncidents,
+            List<String> evidence,
+            List<String> policyViolations,
             String modelVersion
     ) {}
 
@@ -370,11 +418,17 @@ public class MlClientService {
             }
         }
         if (request.pastIncidentCount30d() < 5 || request.resolvedCount30d() < 2) {
+            double ruleScore = Math.min(0.95, 0.10 + 0.08 * Math.min(request.pastIncidentCount30d(), 6)
+                    + 0.14 * Math.min(request.reopenedCount(), 3)
+                    + 0.08 * Math.min(request.recentConfigChangesCount(), 3)
+                    + 0.05 * Math.min(request.anomalyCount24h(), 4));
+            String ruleBand = ruleScore >= 0.70 ? "HIGH" : (ruleScore >= 0.40 ? "MEDIUM" : "LOW");
             return new RecurrenceRiskResponseDto(
-                    null, null, "INSUFFICIENT_DATA", true, true,
+                    null, null, "INSUFFICIENT_DATA", "RULE_BASED_HEURISTIC",
+                    Math.round(ruleScore * 10000.0) / 10000.0, ruleBand, true, true,
                     List.of("Observed " + request.pastIncidentCount30d() + " incident(s) (" + request.resolvedCount30d()
-                            + " resolved) in 30d; conservative threshold requires >= 5 total and >= 2 resolved histories."),
-                    "Fallback assessment: insufficient independent history.", "java-fallback-v1"
+                            + " resolved) in 30d; conservative ML requires >= 5 total and >= 2 resolved. Rule score=" + Math.round(ruleScore * 100) + "% (" + ruleBand + ")."),
+                    "Rule-based heuristic active due to insufficient labelled history; ML probability withheld.", "java-fallback-v1"
             );
         }
         double score = Math.min(0.95, 0.25 + request.pastIncidentCount30d() * 0.08 + request.reopenedCount() * 0.12);
@@ -383,6 +437,9 @@ public class MlClientService {
                 Math.round(score * 1000.0) / 1000.0,
                 List.of(Math.max(0.0, Math.round((score - 0.15) * 1000.0) / 1000.0),
                         Math.min(1.0, Math.round((score + 0.15) * 1000.0) / 1000.0)),
+                band,
+                "RULE_BASED_FALLBACK",
+                Math.round(score * 1000.0) / 1000.0,
                 band,
                 false,
                 true,
@@ -422,6 +479,21 @@ public class MlClientService {
         return new RemediationRankResponseDto(list, list.isEmpty(), true, "RECOMMENDATION_ONLY", "java-fallback-v1");
     }
 
+    public ReleaseRiskResponseDto evaluateReleaseRisk(ReleaseRiskRequestDto request) {
+        if (properties.enabled() && !isCircuitOpen()) {
+            try {
+                ReleaseRiskResponseDto res = postJson(
+                        "/ml/v1/deployments/risk-score", request, ReleaseRiskResponseDto.class, request.correlationId());
+                if (res != null && res.decision() != null) {
+                    return res;
+                }
+            } catch (Exception ex) {
+                log.warn("ML release risk scoring failed, using Java policy fallback: {}", ex.getMessage());
+            }
+        }
+        return fallbackReleaseRisk(request);
+    }
+
     private Map<String, Object> fallbackMetadata() {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("modelVersion", "java-fallback-v1");
@@ -436,7 +508,7 @@ public class MlClientService {
 
     private SimilarIncidentsResponseDto fallbackSimilarIncidents(SimilarIncidentsRequestDto request) {
         if (request.candidates().isEmpty()) {
-            return new SimilarIncidentsResponseDto(List.of(), true, 1.0, "java-fallback-v1");
+            return new SimilarIncidentsResponseDto(List.of(), 0, true, 1.0, "java-fallback-v1");
         }
         Set<String> targetTokens = tokenize(request.target().serviceName() + " " + request.target().title());
         List<SimilarIncidentMatchDto> matches = new ArrayList<>();
@@ -453,6 +525,9 @@ public class MlClientService {
                 matches.add(new SimilarIncidentMatchDto(
                         cand.incidentId(), cand.serviceName(), cand.title(),
                         Math.round(score * 10000.0) / 10000.0, shared,
+                        cand.resolutionNote(),
+                        List.of("Lexical Jaccard=" + Math.round(jaccard * 100.0) / 100.0),
+                        "fallback-cluster-0",
                         "Java fallback lexical match (" + shared.size() + " shared token(s))."
                 ));
             }
@@ -460,7 +535,61 @@ public class MlClientService {
         matches.sort(Comparator.comparingDouble(SimilarIncidentMatchDto::similarityScore).reversed());
         List<SimilarIncidentMatchDto> top = matches.stream().limit(request.topK()).toList();
         double topScore = top.isEmpty() ? 0.0 : top.getFirst().similarityScore();
-        return new SimilarIncidentsResponseDto(top, top.isEmpty(), 1.0 - topScore, "java-fallback-v1");
+        return new SimilarIncidentsResponseDto(top, top.isEmpty() ? 0 : 1, top.isEmpty(), 1.0 - topScore, "java-fallback-v1");
+    }
+
+    private ReleaseRiskResponseDto fallbackReleaseRisk(ReleaseRiskRequestDto request) {
+        double score = 5.0;
+        List<String> evidence = new ArrayList<>();
+        List<String> violations = new ArrayList<>();
+
+        SimilarIncidentsResponseDto sim = fallbackSimilarIncidents(new SimilarIncidentsRequestDto(
+                request.correlationId(),
+                request.tenantId(),
+                new FingerprintInputDto(null, request.serviceName(),
+                        "Release " + request.versionTag + " " + String.join(" ", request.changedFiles()),
+                        String.join(" ", request.changedServices()), "MEDIUM", "MANUAL", List.of(), Map.of()),
+                request.historicalIncidents(),
+                3
+        ));
+        if (!sim.matches().isEmpty()) {
+            score += Math.min(35.0, sim.matches().size() * 14.0);
+            evidence.add("Matched " + sim.matches().size() + " prior tenant failure(s) for " + request.serviceName());
+        }
+        String filesBlob = String.join(" ", request.changedFiles()).toLowerCase(Locale.ROOT);
+        for (String tok : List.of("retry", "pool", "timeout", "migration", "db", "payment")) {
+            if (filesBlob.contains(tok)) {
+                score += 8.0;
+            }
+        }
+        if (request.activeAnomaliesCount() > 0) {
+            score += Math.min(20.0, request.activeAnomaliesCount() * 8.0);
+            evidence.add(request.activeAnomaliesCount() + " active anomaly signal(s) on target service");
+        }
+        ReleaseTestResultsDto tr = request.testResults();
+        if (tr != null) {
+            if (tr.failedTests() > 0) {
+                score += 30.0;
+                violations.add(tr.failedTests() + " test failure(s) reported");
+            }
+            if (Boolean.FALSE.equals(tr.regressionSuitePassed())) {
+                score += 30.0;
+                violations.add("Regression prevention check failed");
+            } else if (request.policy() != null && request.policy().requireRegressionPass() && tr.regressionSuitePassed() == null) {
+                score += 18.0;
+                violations.add("Policy requires verified regression suite pass");
+            }
+        }
+        double bounded = Math.min(100.0, Math.round(score * 100.0) / 100.0);
+        double warnT = request.policy() != null ? request.policy().warnThreshold() : 40.0;
+        double blockT = request.policy() != null ? request.policy().blockThreshold() : 70.0;
+        String decision = (bounded >= blockT || (tr != null && (tr.failedTests() > 0 || Boolean.FALSE.equals(tr.regressionSuitePassed()))))
+                ? "BLOCK"
+                : (bounded >= warnT || !violations.isEmpty() ? "WARN" : "ALLOW");
+        return new ReleaseRiskResponseDto(
+                bounded, decision, 0.60, 0.40, "JAVA_RULE_FALLBACK",
+                sim.matches(), evidence, violations, "java-fallback-v1"
+        );
     }
 
     private RootCauseResponseDto fallbackRootCause(RootCauseRequestDto request) {

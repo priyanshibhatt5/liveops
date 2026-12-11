@@ -25,6 +25,15 @@ from .generate_dataset import (
     generate_recurrence_episodes,
     generate_shopflow_anomaly_episodes,
 )
+from ..schemas import (
+    AlertSignalInput,
+    AnomalySignalInput,
+    CommitSignalInput,
+    DependencyEdgeInput,
+    LogSignalInput,
+    RootCauseRequest,
+)
+from ..services.root_cause import rank_root_causes
 
 
 def _confusion_dict(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
@@ -84,12 +93,169 @@ def _evaluate_similarity_ranking(vectorizer: TfidfVectorizer) -> dict:
     }
 
 
-def train_and_persist_all(output_dir: Path | None = None, seed: int = 42) -> dict:
+def _evaluate_root_cause_ranking() -> dict:
+    """Evaluates Top-1 and Top-3 root-cause candidate accuracy across synthetic propagation scenarios."""
+    scenarios = [
+        (
+            "database",
+            RootCauseRequest(
+                tenantId="eval-t",
+                incidentId="eval-1",
+                incidentServiceId="svc-pay",
+                incidentServiceName="payment-service",
+                incidentTitle="Checkout failing on DB pool timeout",
+                dependencies=[
+                    DependencyEdgeInput(
+                        sourceServiceId="svc-pay",
+                        sourceServiceName="payment-service",
+                        dependsOnServiceId="svc-db",
+                        dependsOnServiceName="database",
+                    ),
+                    DependencyEdgeInput(
+                        sourceServiceId="svc-order",
+                        sourceServiceName="order-service",
+                        dependsOnServiceId="svc-pay",
+                        dependsOnServiceName="payment-service",
+                    ),
+                ],
+                anomalies=[
+                    AnomalySignalInput(
+                        serviceId="svc-db",
+                        serviceName="database",
+                        metricName="db_pool_usage_pct",
+                        anomalyScore=7.4,
+                    )
+                ],
+                logSignals=[
+                    LogSignalInput(
+                        serviceId="svc-db",
+                        serviceName="database",
+                        level="ERROR",
+                        message="FATAL remaining connection slots reserved",
+                    )
+                ],
+            ),
+        ),
+        (
+            "payment-service",
+            RootCauseRequest(
+                tenantId="eval-t",
+                incidentId="eval-2",
+                incidentServiceId="svc-order",
+                incidentServiceName="order-service",
+                incidentTitle="Order latency spiked after payment retry change",
+                dependencies=[
+                    DependencyEdgeInput(
+                        sourceServiceId="svc-order",
+                        sourceServiceName="order-service",
+                        dependsOnServiceId="svc-pay",
+                        dependsOnServiceName="payment-service",
+                    ),
+                ],
+                anomalies=[
+                    AnomalySignalInput(
+                        serviceId="svc-pay",
+                        serviceName="payment-service",
+                        metricName="payment_latency_ms",
+                        anomalyScore=6.2,
+                    )
+                ],
+                recentCommits=[
+                    CommitSignalInput(
+                        serviceId="svc-pay",
+                        serviceName="payment-service",
+                        commitSha="deadbeef",
+                        title="Increase payment retry attempts",
+                    )
+                ],
+                alertSignals=[
+                    AlertSignalInput(
+                        serviceId="svc-pay",
+                        serviceName="payment-service",
+                        alertName="ShopFlowRetryStormDetected",
+                        severity="CRITICAL",
+                        status="FIRING",
+                    )
+                ],
+            ),
+        ),
+        (
+            "background-worker",
+            RootCauseRequest(
+                tenantId="eval-t",
+                incidentId="eval-3",
+                incidentServiceId="svc-worker",
+                incidentServiceName="background-worker",
+                incidentTitle="Fulfillment queue stalled",
+                anomalies=[
+                    AnomalySignalInput(
+                        serviceId="svc-worker",
+                        serviceName="background-worker",
+                        metricName="worker_queue_depth",
+                        anomalyScore=4.8,
+                    )
+                ],
+                logSignals=[
+                    LogSignalInput(
+                        serviceId="svc-worker",
+                        serviceName="background-worker",
+                        level="ERROR",
+                        message="Worker thread pool saturated",
+                    )
+                ],
+            ),
+        ),
+        (
+            "inventory-service",
+            RootCauseRequest(
+                tenantId="eval-t",
+                incidentId="eval-4",
+                incidentServiceId="svc-order",
+                incidentServiceName="order-service",
+                incidentTitle="Inventory timeout propagating to orders",
+                dependencies=[
+                    DependencyEdgeInput(
+                        sourceServiceId="svc-order",
+                        sourceServiceName="order-service",
+                        dependsOnServiceId="svc-inv",
+                        dependsOnServiceName="inventory-service",
+                    ),
+                ],
+                anomalies=[
+                    AnomalySignalInput(
+                        serviceId="svc-inv",
+                        serviceName="inventory-service",
+                        metricName="latency_ms",
+                        anomalyScore=5.5,
+                    )
+                ],
+            ),
+        ),
+    ]
+    top1 = 0
+    top3 = 0
+    for expected_svc, req in scenarios:
+        res = rank_root_causes(req)
+        ranked = [c.serviceName for c in res.candidates]
+        if ranked and ranked[0] == expected_svc:
+            top1 += 1
+        if expected_svc in ranked[:3]:
+            top3 += 1
+
+    total = len(scenarios)
+    return {
+        "scenarioCount": total,
+        "top1Accuracy": round(top1 / max(1, total), 4),
+        "top3Accuracy": round(top3 / max(1, total), 4),
+    }
+
+
+def train_and_persist_all(output_dir: Path | None = None, seed: int = 42, num_episodes: int = 60) -> dict:
     target_dir = output_dir or (Path(__file__).resolve().parents[1] / "models" / "v1")
     target_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Anomaly Detection (IsolationForest) with strict episode-grouped split
-    anom_data = generate_shopflow_anomaly_episodes(num_episodes=60, steps_per_episode=24, seed=seed)
+    anom_data = generate_shopflow_anomaly_episodes(num_episodes=num_episodes, steps_per_episode=24, seed=seed)
     X_a, y_a, ep_a, prof_a = anom_data["X"], anom_data["y"], anom_data["episodes"], anom_data["profiles"]
 
     splitter = GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=seed)
@@ -216,6 +382,7 @@ def train_and_persist_all(output_dir: Path | None = None, seed: int = 42) -> dic
         },
         "anomalyDetection": anomaly_metrics,
         "similarityRanking": ranking_metrics,
+        "rootCauseRanking": _evaluate_root_cause_ranking(),
         "recurrenceRisk": recurrence_metrics,
         "tfidfVocabularySize": int(len(vectorizer.vocabulary_)),
     }

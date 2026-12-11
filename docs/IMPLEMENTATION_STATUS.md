@@ -46,7 +46,8 @@
 | **Sub-Prompt 4 (Alert Engine & Incident Lifecycle)** | `V8` optimistic locking & `dead_letter_events`, `ShortLivedStateStore`, `SeverityCalculator`, alert grouping & correlation windows, anomaly-to-incident trigger, validated `OPEN`/`ACKNOWLEDGED`/`INVESTIGATING`/`RESOLVED`/reopen state machine, Kafka dedup, DLQ replay, `AlertsPanel` + `IncidentsPanel` | **Done & Verified** |
 | **Sub-Prompt 5 (AI/ML Intelligence)** | `ml-service/` FastAPI (`6` `/ml/v1/*` endpoints + `/health` + `/ml/v1/models/metadata`), `GroupShuffleSplit` ShopFlow training (`ml-v1.0.0`), `V9` snapshots & similarity feedback, `MlClientService` (HTTP/1.1, circuit breaker, fallbacks), `BaselineAnomalyService` ML hook, `IncidentIntelligenceController`, `IntelligencePanel` UI, `IncidentIntelligenceIntegrationTest` + live 3-process ShopFlow->ML demo | **Done & Verified** |
 | **Sub-Prompt 5 (Real-Time Incident Room)** | `V10` shared notes & `client_message_id` unique constraint, `StompJwtChannelInterceptor` tenant + incident ownership & `VIEWER` write guard, `IncidentRoomService` (`InMemory`/`RedisIncidentRoomPresenceStore`, `10s` STOMP heartbeat, join/leave, stale cleanup, `409` shared-notes lock), reconnect `?after=` delta catch-up, multi-session `IncidentRoomIntegrationTest`, [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md) | **Done & Verified** |
-| **Sub-Prompt 6 (Closed-Loop Remediation, Regression & Deployment Gate)** | Remediation approvals + before/after verification, Incident-to-Regression scenarios, Failure-Aware Deployment Risk Gate (`V11`) | Pending |
+| **Sub-Prompt 6 (AI/ML Intelligence Engine A–F)** | Explicit anomaly inputs (`latencyMs`/`errorRate`/`requestVolume`/`cpuUsage`/`memoryUsage`), TF-IDF + `AgglomerativeClustering` similarity + historical `resolutionNote` & `evidence[]`, `rootCauseRanking` Top-1/Top-3 eval (`1.0`/`1.0`), `RULE_BASED_HEURISTIC` recurrence fallback, `POST /ml/v1/deployments/risk-score` + Java `/api/v1/intelligence/release-risk` + Release Risk Evaluator UI, protected `POST /ml/v1/models/train` & `/evaluation` | **Done & Verified** |
+| **Next (Remediation & Regression Execution Engine)** | Remediation approvals + before/after health verification, Incident-to-Regression sandboxed execution, Persistent Deployment Gate (`V11`) | Pending |
 | **Phase 6** | Extended E2E scenarios & Playwright suite | Pending |
 | **Phase 7** | Frontend router/query multi-route expansion & Playwright E2E | Pending |
 
@@ -54,10 +55,10 @@
 
 ## 4. Latest Verified Build & Test Results
 
-* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 10.03s`).
-* **Python ML Service Tests (`python -m unittest discover -s tests -v` in `ml-service/`):** Passed (`Ran 10 tests in 0.886s - OK`).
+* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 28.94s`).
+* **Python ML Service Tests (`python -m unittest discover -s tests -v` in `ml-service/`):** Passed (`Ran 11 tests in 1.908s - OK`).
 * **ShopFlow FastAPI Tests (`python -m unittest discover -s tests -v` in `shopflow/`):** Passed (`Ran 4 tests in 0.775s - OK`).
-* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 18, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `03:41 min`).
+* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 18, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:41 min`).
   * Passed (`17` tests): `AlertEngineAndLifecycleTest` (`1`), `GitHubRunbookAndNotificationsTest` (`1`), `IdentityAndOrganizationTest` (`1`), `IncidentIntelligenceIntegrationTest` (`1`), `IncidentRoomIntegrationTest` (`1`), `KafkaOutboxIntegrationTest` (`1`), `LiveopsBackendApplicationTests` (`1`), `LiveopsIntegrationTest` (`1`), `OtelPrometheusAndServiceConfigTest` (`1`), `OutboxAndSlaTest` (`1`), `Phase2ModulesIntegrationTest` (`1`), `RateLimiterTest` (`2`), `StompJwtChannelInterceptorTest` (`3`), `TelemetryAndAlertIngestionTest` (`1`).
   * Skipped locally (`1` test): `PostgresTestcontainersTest` (`disabledWithoutDocker = true` because Docker is not installed locally; runs on GitHub Actions `ubuntu-latest` CI).
 * **Live 3-Process ShopFlow -> LiveOps -> Python ML E2E Verification (`:18090` + `:18080` + `:18095`):** Injected `retry_storm`, triggered real `ISOLATION_FOREST_ML` (`score=4.8989`, `modelVersion=ml-v1.0.0`, `fallbackUsed=false`), auto-created `CRITICAL` incident, persisted `ml-v1.0.0` snapshot (`fingerprintHash=368b52cbbfda578ea029e525`), ranked similar incident + dependency root cause + runbook, and submitted feedback over HTTP.

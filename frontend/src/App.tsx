@@ -842,6 +842,7 @@ export default function App() {
           <IntelligencePanel
             token={token}
             incidents={incidents}
+            services={services}
             selectedIncidentId={selectedIncidentId}
             canMutate={canMutate}
             onSelectIncident={(id) => {

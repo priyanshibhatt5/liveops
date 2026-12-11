@@ -37,6 +37,8 @@ class MlServiceTestSuite(unittest.TestCase):
             self.assertIn("perFaultProfile", report["anomalyDetection"])
             self.assertIn("top1Accuracy", report["similarityRanking"])
             self.assertIn("top3Accuracy", report["similarityRanking"])
+            self.assertIn("top1Accuracy", report["rootCauseRanking"])
+            self.assertIn("top3Accuracy", report["rootCauseRanking"])
             self.assertIn("datasetComposition", report)
             self.assertTrue((Path(tmp) / "isolation_forest.joblib").exists())
             self.assertTrue((Path(tmp) / "eval_report.json").exists())
@@ -74,11 +76,16 @@ class MlServiceTestSuite(unittest.TestCase):
             "tenantId": "t-1",
             "serviceId": "s-1",
             "metricName": "order_latency_ms",
+            "timestamp": "2026-12-11T10:00:00Z",
+            "latencyMs": 720.0,
+            "errorRate": 45.0,
+            "requestVolume": 120.0,
+            "cpuUsage": 88.0,
+            "memoryUsage": 79.0,
             "history": [{"value": 25.0 + (i % 3)} for i in range(25)],
             "currentSample": {"value": 720.0},
             "auxFeatures": {
                 "payment_latency_ms": 950.0,
-                "error_rate_pct": 45.0,
                 "db_pool_usage_pct": 100.0,
                 "worker_queue_depth": 65.0,
             },
@@ -124,6 +131,7 @@ class MlServiceTestSuite(unittest.TestCase):
                         "serviceName": "payment-service",
                         "title": "Retry storm triggered DB connection pool exhaustion",
                         "description": "Payment timeouts exhausted connections",
+                        "resolutionNote": "Capped retry attempts to 1",
                     },
                     {
                         "incidentId": "inc-old-2",
@@ -137,7 +145,11 @@ class MlServiceTestSuite(unittest.TestCase):
         self.assertEqual(sim_res.status_code, 200)
         sim_data = sim_res.json()
         self.assertFalse(sim_data["insufficientData"])
+        self.assertGreaterEqual(sim_data["clusterCount"], 1)
         self.assertEqual(sim_data["matches"][0]["incidentId"], "inc-old-1")
+        self.assertEqual(sim_data["matches"][0]["resolutionNote"], "Capped retry attempts to 1")
+        self.assertIsNotNone(sim_data["matches"][0]["clusterId"])
+        self.assertGreater(len(sim_data["matches"][0]["evidence"]), 0)
 
         rc_res = self.client.post(
             "/ml/v1/incidents/root-cause",
@@ -205,6 +217,9 @@ class MlServiceTestSuite(unittest.TestCase):
         self.assertTrue(low["insufficientData"])
         self.assertIsNone(low["recurrenceProbability"])
         self.assertEqual(low["riskBand"], "INSUFFICIENT_DATA")
+        self.assertEqual(low["scoringMode"], "RULE_BASED_HEURISTIC")
+        self.assertIsNotNone(low["ruleBasedScore"])
+        self.assertIn(low["ruleBasedBand"], {"LOW", "MEDIUM", "HIGH"})
 
         high = self.client.post(
             "/ml/v1/incidents/recurrence-risk",
@@ -269,5 +284,73 @@ class MlServiceTestSuite(unittest.TestCase):
             self.assertEqual(unauth.status_code, 401)
             auth = self.client.get("/ml/v1/models/metadata", headers={"X-LiveOps-ML-Secret": "secret-xyz"})
             self.assertEqual(auth.status_code, 200)
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_release_risk_and_protected_train_and_evaluation_endpoints(self) -> None:
+        release_block = self.client.post(
+            "/ml/v1/deployments/risk-score",
+            json={
+                "tenantId": "t-1",
+                "serviceName": "payment-service",
+                "versionTag": "v2-retry-fix",
+                "changedServices": ["payment-service", "database"],
+                "changedFiles": ["services/payment_retry_pool.py"],
+                "historicalIncidents": [
+                    {
+                        "incidentId": "inc-hist-1",
+                        "serviceName": "payment-service",
+                        "title": "Payment retry storm exhausted DB pool",
+                        "resolutionNote": "Lower retry count",
+                    }
+                ],
+                "testResults": {"totalTests": 10, "passedTests": 9, "failedTests": 1, "regressionSuitePassed": False},
+                "policy": {"warnThreshold": 40.0, "blockThreshold": 70.0, "requireRegressionPass": True},
+            },
+        ).json()
+        self.assertEqual(release_block["decision"], "BLOCK")
+        self.assertGreaterEqual(release_block["riskScore"], 70.0)
+        self.assertGreater(len(release_block["policyViolations"]), 0)
+
+        release_allow = self.client.post(
+            "/ml/v1/deployments/risk-score",
+            json={
+                "tenantId": "t-1",
+                "serviceName": "payment-service",
+                "versionTag": "v2-clean",
+                "changedFiles": ["README.md"],
+                "testResults": {"totalTests": 12, "passedTests": 12, "failedTests": 0, "regressionSuitePassed": True},
+            },
+        ).json()
+        self.assertEqual(release_allow["decision"], "ALLOW")
+
+        # Evaluation endpoint works cleanly
+        eval_res = self.client.get("/ml/v1/models/evaluation")
+        self.assertEqual(eval_res.status_code, 200)
+        self.assertIn("rootCauseRanking", eval_res.json())
+
+        # Training endpoint rejects unconfigured / unauthorized calls
+        app.dependency_overrides[get_settings] = lambda: MlSettings(shared_secret="", admin_secret="")
+        try:
+            disabled_train = self.client.post("/ml/v1/models/train", json={"seed": 42, "numEpisodes": 60})
+            self.assertEqual(disabled_train.status_code, 403)
+        finally:
+            app.dependency_overrides.clear()
+
+        app.dependency_overrides[get_settings] = lambda: MlSettings(shared_secret="s1", admin_secret="admin-secret-99")
+        try:
+            unauth_train = self.client.post(
+                "/ml/v1/models/train",
+                headers={"X-LiveOps-ML-Secret": "s1", "X-LiveOps-Admin-Key": "wrong"},
+                json={"seed": 42, "numEpisodes": 60},
+            )
+            self.assertEqual(unauth_train.status_code, 401)
+            ok_train = self.client.post(
+                "/ml/v1/models/train",
+                headers={"X-LiveOps-ML-Secret": "s1", "X-LiveOps-Admin-Key": "admin-secret-99"},
+                json={"seed": 42, "numEpisodes": 60},
+            )
+            self.assertEqual(ok_train.status_code, 200)
+            self.assertEqual(ok_train.json()["modelVersion"], "ml-v1.0.0")
         finally:
             app.dependency_overrides.clear()

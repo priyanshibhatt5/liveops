@@ -15,6 +15,12 @@ class AnomalyDetectRequest(BaseModel):
     serviceId: str
     metricName: str
     unit: str = "count"
+    timestamp: str | None = None
+    latencyMs: float | None = Field(default=None, ge=0.0)
+    errorRate: float | None = Field(default=None, ge=0.0)
+    requestVolume: float | None = Field(default=None, ge=0.0)
+    cpuUsage: float | None = Field(default=None, ge=0.0, le=100.0)
+    memoryUsage: float | None = Field(default=None, ge=0.0, le=100.0)
     history: list[HistoryPoint] = Field(default_factory=list)
     currentSample: HistoryPoint
     auxFeatures: dict[str, float] = Field(default_factory=dict)
@@ -83,11 +89,15 @@ class SimilarIncidentMatch(BaseModel):
     title: str
     similarityScore: float
     sharedTokens: list[str] = Field(default_factory=list)
+    resolutionNote: str | None = None
+    evidence: list[str] = Field(default_factory=list)
+    clusterId: str | None = None
     rationale: str
 
 
 class SimilarIncidentsResponse(BaseModel):
     matches: list[SimilarIncidentMatch] = Field(default_factory=list)
+    clusterCount: int = 0
     insufficientData: bool
     uncertainty: float
     modelVersion: str
@@ -183,6 +193,9 @@ class RecurrenceRiskResponse(BaseModel):
     recurrenceProbability: float | None = None
     confidenceInterval: list[float] | None = None
     riskBand: str
+    scoringMode: str = "ML_LOGISTIC_REGRESSION"
+    ruleBasedScore: float | None = None
+    ruleBasedBand: str | None = None
     insufficientData: bool
     fallbackUsed: bool
     contributingFactors: list[str] = Field(default_factory=list)
@@ -228,3 +241,49 @@ class RemediationRankResponse(BaseModel):
     approvalRequired: bool = True
     executionMode: str = "RECOMMENDATION_ONLY"
     modelVersion: str
+
+
+class ReleaseTestResultsInput(BaseModel):
+    totalTests: int = Field(default=0, ge=0)
+    passedTests: int = Field(default=0, ge=0)
+    failedTests: int = Field(default=0, ge=0)
+    regressionSuitePassed: bool | None = None
+
+
+class ReleasePolicyInput(BaseModel):
+    warnThreshold: float = Field(default=40.0, ge=0.0, le=100.0)
+    blockThreshold: float = Field(default=70.0, ge=0.0, le=100.0)
+    requireRegressionPass: bool = True
+
+
+class ReleaseRiskRequest(BaseModel):
+    correlationId: str = ""
+    tenantId: str
+    applicationId: str | None = None
+    serviceId: str | None = None
+    serviceName: str = "unknown-service"
+    versionTag: str = "unreleased"
+    commitSha: str | None = None
+    changedServices: list[str] = Field(default_factory=list)
+    changedFiles: list[str] = Field(default_factory=list)
+    historicalIncidents: list[CandidateHistoricalIncident] = Field(default_factory=list)
+    activeAnomaliesCount: int = Field(default=0, ge=0)
+    testResults: ReleaseTestResultsInput = Field(default_factory=ReleaseTestResultsInput)
+    policy: ReleasePolicyInput = Field(default_factory=ReleasePolicyInput)
+
+
+class ReleaseRiskResponse(BaseModel):
+    riskScore: float
+    decision: str
+    confidence: float
+    uncertainty: float
+    scoringMode: str
+    matchedHistoricalIncidents: list[SimilarIncidentMatch] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    policyViolations: list[str] = Field(default_factory=list)
+    modelVersion: str
+
+
+class TrainModelsRequest(BaseModel):
+    seed: int = Field(default=42, ge=1, le=99999)
+    numEpisodes: int = Field(default=60, ge=20, le=200)

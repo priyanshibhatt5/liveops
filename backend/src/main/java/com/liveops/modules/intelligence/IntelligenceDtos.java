@@ -35,6 +35,9 @@ public final class IntelligenceDtos {
             String title,
             double similarityScore,
             List<String> sharedTokens,
+            String resolutionNote,
+            List<String> evidence,
+            String clusterId,
             String rationale,
             Boolean feedbackHelpful,
             String feedbackNote
@@ -47,6 +50,7 @@ public final class IntelligenceDtos {
             String serviceName,
             FingerprintResponseDto fingerprint,
             List<AnnotatedSimilarIncidentView> similarIncidents,
+            int similarClusterCount,
             boolean similarInsufficientData,
             double similarUncertainty,
             List<RootCauseCandidateDto> rootCauseCandidates,
@@ -58,6 +62,20 @@ public final class IntelligenceDtos {
             boolean fallbackUsed,
             boolean insufficientData,
             Instant computedAt
+    ) {}
+
+    public record EvaluateReleaseRiskRequest(
+            UUID serviceId,
+            @Size(max = 120) String versionTag,
+            @Size(max = 120) String commitSha,
+            List<String> changedFiles,
+            Integer totalTests,
+            Integer passedTests,
+            Integer failedTests,
+            Boolean regressionSuitePassed,
+            Double warnThreshold,
+            Double blockThreshold,
+            Boolean requireRegressionPass
     ) {}
 
     public record IntelligenceHistorySummaryView(

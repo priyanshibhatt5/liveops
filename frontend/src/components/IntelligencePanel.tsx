@@ -17,6 +17,8 @@ import type {
   IncidentIntelligenceReportView,
   IncidentView,
   IntelligenceHistorySummaryView,
+  ReleaseRiskResponseView,
+  ServiceView,
 } from '../types';
 
 interface IncidentIntelligenceCardProps {
@@ -221,10 +223,20 @@ export const IncidentIntelligenceCard: React.FC<IncidentIntelligenceCardProps> =
                     <span className="muted" style={{ fontWeight: 400 }}>
                       ({m.serviceName})
                     </span>
+                    {m.clusterId && (
+                      <span className="pill" style={{ marginLeft: 6, fontSize: '0.7rem' }}>
+                        {m.clusterId}
+                      </span>
+                    )}
                   </strong>
                   <div className="muted" style={{ fontSize: '0.78rem' }}>
                     Similarity: {Math.round(m.similarityScore * 100)}% · {m.rationale}
                   </div>
+                  {m.resolutionNote && (
+                    <div className="muted" style={{ fontSize: '0.75rem', marginTop: 2 }}>
+                      <strong>Historical Resolution:</strong> {m.resolutionNote}
+                    </div>
+                  )}
                 </div>
                 {canMutate && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -262,7 +274,13 @@ export const IncidentIntelligenceCard: React.FC<IncidentIntelligenceCardProps> =
           </div>
           <div style={{ fontSize: '0.82rem' }}>
             {risk.insufficientData
-              ? 'Insufficient 30-day service incident history (>= 5 total and >= 2 resolved required).'
+              ? `Insufficient 30d history (>= 5 total and >= 2 resolved required).${
+                  risk.ruleBasedScore !== undefined && risk.ruleBasedScore !== null
+                    ? ` Transparent rule triage (${risk.scoringMode ?? 'RULE_BASED_HEURISTIC'}): ${Math.round(
+                        risk.ruleBasedScore * 100
+                      )}% (${risk.ruleBasedBand}).`
+                    : ''
+                }`
               : `Estimated probability ${probLabel}${
                   risk.confidenceInterval
                     ? ` (interval ${Math.round(risk.confidenceInterval[0] * 100)}%–${Math.round(
@@ -321,6 +339,7 @@ export const IncidentIntelligenceCard: React.FC<IncidentIntelligenceCardProps> =
 interface IntelligencePanelProps {
   token: string;
   incidents: IncidentView[];
+  services?: ServiceView[];
   selectedIncidentId: string | null;
   canMutate: boolean;
   onSelectIncident: (id: string) => void;
@@ -329,6 +348,7 @@ interface IntelligencePanelProps {
 export const IntelligencePanel: React.FC<IntelligencePanelProps> = ({
   token,
   incidents,
+  services = [],
   selectedIncidentId,
   canMutate,
   onSelectIncident,
@@ -336,6 +356,19 @@ export const IntelligencePanel: React.FC<IntelligencePanelProps> = ({
   const [models, setModels] = useState<Record<string, unknown> | null>(null);
   const [history, setHistory] = useState<IntelligenceHistorySummaryView[]>([]);
   const [loadingMeta, setLoadingMeta] = useState(false);
+
+  // Release Risk form state
+  const [relServiceId, setRelServiceId] = useState('');
+  const [relVersion, setRelVersion] = useState('v2-retry-fix');
+  const [relFiles, setRelFiles] = useState('services/payment_retry_pool.py, config/db_pool.yml');
+  const [relTotalTests, setRelTotalTests] = useState(12);
+  const [relFailedTests, setRelFailedTests] = useState(0);
+  const [relRegressionPassed, setRelRegressionPassed] = useState(true);
+  const [relWarnThreshold, setRelWarnThreshold] = useState(40);
+  const [relBlockThreshold, setRelBlockThreshold] = useState(70);
+  const [relEvaluating, setRelEvaluating] = useState(false);
+  const [relResult, setRelResult] = useState<ReleaseRiskResponseView | null>(null);
+  const [relError, setRelError] = useState<string | null>(null);
 
   const loadCenter = useCallback(async () => {
     setLoadingMeta(true);
@@ -357,47 +390,201 @@ export const IntelligencePanel: React.FC<IntelligencePanelProps> = ({
     void loadCenter();
   }, [loadCenter]);
 
+  const handleEvaluateRelease = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRelEvaluating(true);
+    setRelError(null);
+    try {
+      const files = relFiles
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await api.evaluateReleaseRisk(token, {
+        serviceId: relServiceId || null,
+        versionTag: relVersion.trim() || 'unreleased',
+        changedFiles: files,
+        totalTests: relTotalTests,
+        passedTests: Math.max(0, relTotalTests - relFailedTests),
+        failedTests: relFailedTests,
+        regressionSuitePassed: relRegressionPassed,
+        warnThreshold: relWarnThreshold,
+        blockThreshold: relBlockThreshold,
+        requireRegressionPass: true,
+      });
+      setRelResult(res);
+    } catch (err) {
+      setRelError(err instanceof Error ? err.message : 'Release risk evaluation failed');
+    } finally {
+      setRelEvaluating(false);
+    }
+  };
+
   const activeIncidentId = selectedIncidentId ?? incidents[0]?.id ?? null;
   const evaluation = (models?.evaluation as Record<string, unknown> | undefined) ?? undefined;
   const anomEval = (evaluation?.anomalyDetection as Record<string, unknown> | undefined) ?? undefined;
   const simEval = (evaluation?.similarityRanking as Record<string, number> | undefined) ?? undefined;
+  const rcEval = (evaluation?.rootCauseRanking as Record<string, number> | undefined) ?? undefined;
   const recEval = (evaluation?.recurrenceRisk as Record<string, unknown> | undefined) ?? undefined;
   const anomCm = (anomEval?.confusionMatrix as Record<string, number> | undefined) ?? undefined;
 
   return (
     <section className="grid-2" style={{ alignItems: 'start' }}>
-      <div className="card">
-        <div className="card-header">
-          <h2 className="card-title">
-            <Brain size={17} /> Intelligence Center
-          </h2>
-          <select
-            className="select"
-            style={{ maxWidth: 280 }}
-            value={activeIncidentId ?? ''}
-            onChange={(e) => onSelectIncident(e.target.value)}
-          >
-            {incidents.length === 0 && <option value="">No incidents yet</option>}
-            {incidents.map((inc) => (
-              <option key={inc.id} value={inc.id}>
-                [{inc.severity}] {inc.title}
-              </option>
-            ))}
-          </select>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="card">
+          <div className="card-header">
+            <h2 className="card-title">
+              <Brain size={17} /> Intelligence Center
+            </h2>
+            <select
+              className="select"
+              style={{ maxWidth: 280 }}
+              value={activeIncidentId ?? ''}
+              onChange={(e) => onSelectIncident(e.target.value)}
+            >
+              {incidents.length === 0 && <option value="">No incidents yet</option>}
+              {incidents.map((inc) => (
+                <option key={inc.id} value={inc.id}>
+                  [{inc.severity}] {inc.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!activeIncidentId ? (
+            <div className="muted">
+              Create or trigger an incident (e.g., via ShopFlow fault injection) to inspect ML
+              fingerprinting, similarity matches, and root-cause evidence.
+            </div>
+          ) : (
+            <IncidentIntelligenceCard
+              token={token}
+              incidentId={activeIncidentId}
+              canMutate={canMutate}
+            />
+          )}
         </div>
 
-        {!activeIncidentId ? (
-          <div className="muted">
-            Create or trigger an incident (e.g., via ShopFlow fault injection) to inspect ML
-            fingerprinting, similarity matches, and root-cause evidence.
+        {/* Structured Release Risk Evaluator */}
+        <div className="card">
+          <div className="card-header">
+            <h2 className="card-title">
+              <Activity size={17} /> Release Risk Intelligence Evaluator
+            </h2>
           </div>
-        ) : (
-          <IncidentIntelligenceCard
-            token={token}
-            incidentId={activeIncidentId}
-            canMutate={canMutate}
-          />
-        )}
+          <form onSubmit={handleEvaluateRelease} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <select
+                className="select"
+                value={relServiceId}
+                onChange={(e) => setRelServiceId(e.target.value)}
+              >
+                <option value="">All Tenant Services</option>
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input"
+                placeholder="Release / Version Tag"
+                value={relVersion}
+                onChange={(e) => setRelVersion(e.target.value)}
+              />
+            </div>
+            <input
+              className="input"
+              placeholder="Comma-separated changed files (e.g. payment_retry.py, db_pool.yml)"
+              value={relFiles}
+              onChange={(e) => setRelFiles(e.target.value)}
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+              <label className="muted" style={{ fontSize: '0.75rem' }}>
+                Total Tests
+                <input
+                  type="number"
+                  min={0}
+                  className="input"
+                  value={relTotalTests}
+                  onChange={(e) => setRelTotalTests(Number(e.target.value))}
+                />
+              </label>
+              <label className="muted" style={{ fontSize: '0.75rem' }}>
+                Failed Tests
+                <input
+                  type="number"
+                  min={0}
+                  className="input"
+                  value={relFailedTests}
+                  onChange={(e) => setRelFailedTests(Number(e.target.value))}
+                />
+              </label>
+              <label className="muted" style={{ fontSize: '0.75rem' }}>
+                Warn &gt;=
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="input"
+                  value={relWarnThreshold}
+                  onChange={(e) => setRelWarnThreshold(Number(e.target.value))}
+                />
+              </label>
+              <label className="muted" style={{ fontSize: '0.75rem' }}>
+                Block &gt;=
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="input"
+                  value={relBlockThreshold}
+                  onChange={(e) => setRelBlockThreshold(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <div className="row-between">
+              <label style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={relRegressionPassed}
+                  onChange={(e) => setRelRegressionPassed(e.target.checked)}
+                />
+                Regression suite passed
+              </label>
+              {canMutate && (
+                <button type="submit" className="btn btn-sm" disabled={relEvaluating}>
+                  {relEvaluating ? 'Evaluating...' : 'Evaluate Release Risk'}
+                </button>
+              )}
+            </div>
+          </form>
+
+          {relError && (
+            <div className="muted" style={{ color: '#f87171', marginTop: 8 }}>
+              {relError}
+            </div>
+          )}
+
+          {relResult && (
+            <div className="event-row" style={{ marginTop: 10 }}>
+              <div className="row-between" style={{ marginBottom: 4 }}>
+                <div>
+                  <strong>Decision: {relResult.decision}</strong>{' '}
+                  <span className="badge">{relResult.riskScore} / 100 risk</span>
+                </div>
+                <span className="pill">{relResult.modelVersion} · {relResult.scoringMode}</span>
+              </div>
+              <div className="muted" style={{ fontSize: '0.78rem' }}>
+                <strong>Evidence:</strong> {relResult.evidence.join(' · ')}
+              </div>
+              {relResult.policyViolations.length > 0 && (
+                <div className="muted" style={{ fontSize: '0.78rem', color: '#fca5a5', marginTop: 2 }}>
+                  <strong>Policy Violations:</strong> {relResult.policyViolations.join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -461,6 +648,12 @@ export const IntelligencePanel: React.FC<IntelligencePanelProps> = ({
                     <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
                       Similarity Ranking ({simEval.queryCount} held-out queries): Top-1{' '}
                       {simEval.top1Accuracy} · Top-3 {simEval.top3Accuracy}
+                    </div>
+                  )}
+                  {rcEval && (
+                    <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
+                      Root-Cause Ranking ({rcEval.scenarioCount} propagation scenarios): Top-1{' '}
+                      {rcEval.top1Accuracy} · Top-3 {rcEval.top3Accuracy}
                     </div>
                   )}
                   {recEval && (

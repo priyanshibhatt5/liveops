@@ -18,6 +18,7 @@ class MlSettings:
     host: str = os.getenv("LIVEOPS_ML_HOST", "127.0.0.1")
     port: int = int(os.getenv("LIVEOPS_ML_PORT", "8090"))
     shared_secret: str = os.getenv("LIVEOPS_ML_SHARED_SECRET", "")
+    admin_secret: str = os.getenv("LIVEOPS_ML_ADMIN_KEY", "")
     min_anomaly_samples: int = int(os.getenv("LIVEOPS_ML_MIN_ANOMALY_SAMPLES", "20"))
 
 
@@ -50,6 +51,10 @@ class LazyModelBundle:
         if report_path.exists():
             self.eval_report = json.loads(report_path.read_text(encoding="utf-8"))
         self._loaded = True
+
+    def reload_after_train(self) -> None:
+        self._loaded = False
+        self.ensure_loaded()
 
 
 @lru_cache(maxsize=1)

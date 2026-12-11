@@ -385,6 +385,9 @@ export interface AnnotatedSimilarIncidentView {
   title: string;
   similarityScore: number;
   sharedTokens: string[];
+  resolutionNote?: string | null;
+  evidence?: string[];
+  clusterId?: string | null;
   rationale: string;
   feedbackHelpful: boolean | null;
   feedbackNote: string | null;
@@ -404,6 +407,9 @@ export interface RecurrenceRiskView {
   recurrenceProbability: number | null;
   confidenceInterval: number[] | null;
   riskBand: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_DATA' | string;
+  scoringMode?: string;
+  ruleBasedScore?: number | null;
+  ruleBasedBand?: string | null;
   insufficientData: boolean;
   fallbackUsed: boolean;
   contributingFactors: string[];
@@ -429,6 +435,7 @@ export interface IncidentIntelligenceReportView {
   serviceName: string;
   fingerprint: FingerprintResponse;
   similarIncidents: AnnotatedSimilarIncidentView[];
+  similarClusterCount?: number;
   similarInsufficientData: boolean;
   similarUncertainty: number;
   rootCauseCandidates: RootCauseCandidateView[];
@@ -501,5 +508,31 @@ export interface RoomEventBroadcast {
   participants: RoomParticipantView[] | null;
   actor: RoomParticipantView | null;
   timestamp: string;
+}
+
+export interface EvaluateReleaseRiskRequest {
+  serviceId?: string | null;
+  versionTag?: string;
+  commitSha?: string | null;
+  changedFiles: string[];
+  totalTests: number;
+  passedTests: number;
+  failedTests: number;
+  regressionSuitePassed: boolean | null;
+  warnThreshold: number;
+  blockThreshold: number;
+  requireRegressionPass: boolean;
+}
+
+export interface ReleaseRiskResponseView {
+  riskScore: number;
+  decision: 'ALLOW' | 'WARN' | 'BLOCK' | string;
+  confidence: number;
+  uncertainty: number;
+  scoringMode: string;
+  matchedHistoricalIncidents: AnnotatedSimilarIncidentView[];
+  evidence: string[];
+  policyViolations: string[];
+  modelVersion: string;
 }
 

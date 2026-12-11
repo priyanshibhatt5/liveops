@@ -47,14 +47,15 @@
 | Alertmanager API (v1) | `POST /api/v1/webhooks/alertmanager` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Key-authenticated Alertmanager v4 ingestion mapped via `labels.service_key`/`service` |
 | Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/metrics/names`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, metric discovery, alert history, and ML/fallback anomalies |
 | Intelligence (v1) | `GET /api/v1/incidents/{id}/intelligence`, `GET /api/v1/intelligence/models`, `GET /api/v1/intelligence/history` | Authenticated (`tenant_id` isolated) | Retrieve/compute persisted ML/fallback intelligence snapshot, model metadata & history (also mapped at `/api/...`) |
-| Intelligence (v1) | `POST /api/v1/incidents/{id}/intelligence/refresh`, `POST /api/v1/incidents/{id}/intelligence/feedback` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Recompute intelligence snapshot and submit helpful/not-helpful feedback on similar historical matches |
+| Intelligence (v1) | `POST /api/v1/incidents/{id}/intelligence/refresh`, `POST .../feedback`, `POST /api/v1/intelligence/release-risk` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Recompute snapshot, submit similarity feedback, evaluate release risk (`ALLOW`/`WARN`/`BLOCK`, also `/api/v1/deployments/risk-score`) |
 
 ---
 
 ## 3. Python ML Service Internal Contracts (`ml-service/` — Port `8090` / `18090`)
-Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped payloads built exclusively by Java Spring Boot (zero direct DB access from Python):
-* `GET /health`, `GET /ml/v1/models/metadata`
-* `POST /ml/v1/anomaly/detect`, `POST /ml/v1/fingerprint`, `POST /ml/v1/incidents/similar`, `POST /ml/v1/incidents/root-cause`, `POST /ml/v1/incidents/recurrence-risk`, `POST /ml/v1/remediation/rank`
+Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped payloads built exclusively by Java Spring Boot (zero direct DB access from Python). Training (`POST /ml/v1/models/train`) fails closed unless `X-LiveOps-Admin-Key` / `X-LiveOps-ML-Secret` matches configured server secret:
+* `GET /health`, `GET /ml/v1/models/metadata`, `GET /ml/v1/models/evaluation`
+* `POST /ml/v1/models/train` (protected admin training pipeline)
+* `POST /ml/v1/anomaly/detect`, `POST /ml/v1/fingerprint`, `POST /ml/v1/incidents/similar`, `POST /ml/v1/incidents/root-cause`, `POST /ml/v1/incidents/recurrence-risk`, `POST /ml/v1/remediation/rank`, `POST /ml/v1/deployments/risk-score`
 
 ---
 
