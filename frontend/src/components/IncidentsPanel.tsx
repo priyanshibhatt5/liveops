@@ -27,6 +27,8 @@ import type {
   NotificationLogView,
   RunbookView,
   ServiceView,
+  SharedNotesView,
+  RoomParticipantView,
   UserView,
 } from '../types';
 import { IncidentReplay } from './IncidentReplay';
@@ -41,10 +43,16 @@ interface IncidentsPanelProps {
   githubActivities: GitHubActivityView[];
   selectedIncidentId: string | null;
   incidentEvents: IncidentEventView[];
+  roomParticipants?: RoomParticipantView[];
+  sharedNotes?: SharedNotesView | null;
+  wsConnected?: boolean;
   canMutate: boolean;
   onSelectIncident: (id: string) => void;
   onIncidentUpdated: (inc: IncidentView) => void;
   onEventAppended: (ev: IncidentEventView) => void;
+  onSendStompChat?: (incidentId: string, message: string, clientMessageId: string) => boolean;
+  onSendStompNote?: (incidentId: string, note: string, clientMessageId: string) => boolean;
+  onSharedNotesUpdated?: (notes: SharedNotesView) => void;
   onRefreshOps: () => void;
 }
 
@@ -96,10 +104,16 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   githubActivities,
   selectedIncidentId,
   incidentEvents,
+  roomParticipants = [],
+  sharedNotes = null,
+  wsConnected = false,
   canMutate,
   onSelectIncident,
   onIncidentUpdated,
   onEventAppended,
+  onSendStompChat,
+  onSendStompNote,
+  onSharedNotesUpdated,
   onRefreshOps,
 }) => {
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | 'ALL'>('ALL');
@@ -122,6 +136,8 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   const [replayVisibleCount, setReplayVisibleCount] = useState<number | null>(null);
   const [noteText, setNoteText] = useState('');
   const [chatText, setChatText] = useState('');
+  const [sharedDraft, setSharedDraft] = useState('');
+  const [savingSharedNotes, setSavingSharedNotes] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
   const [showReopenBox, setShowReopenBox] = useState(false);
 
@@ -179,6 +195,10 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
     }
   }, [selectedIncident?.id, selectedIncident?.alertCount, loadIncidentExtras]);
 
+  useEffect(() => {
+    setSharedDraft(sharedNotes?.content ?? '');
+  }, [sharedNotes?.incidentId, sharedNotes?.version, sharedNotes?.content]);
+
   const visibleEvents =
     replayVisibleCount === null
       ? incidentEvents
@@ -230,8 +250,14 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
     e.preventDefault();
     if (!selectedIncident || !noteText.trim()) return;
     setError(null);
+    const bodyText = noteText.trim();
+    const clientMsgId = crypto.randomUUID();
     try {
-      const ev = await api.addInvestigationNote(token, selectedIncident.id, noteText.trim());
+      if (wsConnected && onSendStompNote && onSendStompNote(selectedIncident.id, bodyText, clientMsgId)) {
+        setNoteText('');
+        return;
+      }
+      const ev = await api.addInvestigationNote(token, selectedIncident.id, bodyText, clientMsgId);
       setNoteText('');
       onEventAppended(ev);
     } catch (err) {
@@ -243,12 +269,36 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
     e.preventDefault();
     if (!selectedIncident || !chatText.trim()) return;
     setError(null);
+    const bodyText = chatText.trim();
+    const clientMsgId = crypto.randomUUID();
     try {
-      const ev = await api.sendIncidentChat(token, selectedIncident.id, chatText.trim());
+      if (wsConnected && onSendStompChat && onSendStompChat(selectedIncident.id, bodyText, clientMsgId)) {
+        setChatText('');
+        return;
+      }
+      const ev = await api.sendIncidentChat(token, selectedIncident.id, bodyText, clientMsgId);
       setChatText('');
       onEventAppended(ev);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message');
+    }
+  };
+
+  const handleSaveSharedNotes = async () => {
+    if (!selectedIncident) return;
+    setError(null);
+    setSavingSharedNotes(true);
+    try {
+      const updated = await api.updateSharedNotes(token, selectedIncident.id, {
+        content: sharedDraft,
+        expectedVersion: sharedNotes?.version ?? -1,
+        clientMessageId: crypto.randomUUID(),
+      });
+      onSharedNotesUpdated?.(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save shared notes');
+    } finally {
+      setSavingSharedNotes(false);
     }
   };
 
@@ -516,6 +566,42 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
               </p>
             )}
 
+            {/* Live Incident Room Participants */}
+            <div
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                background: 'var(--panel-inner)',
+                border: '1px solid var(--border)',
+                marginBottom: 12,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className={`pill ${wsConnected ? 'pill-live' : 'pill-offline'}`}>
+                  {wsConnected ? 'ROOM LIVE' : 'RECONNECTING'}
+                </span>
+                <span className="muted" style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  Active Responders in Room ({roomParticipants.length}):
+                </span>
+                {roomParticipants.length === 0 ? (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>
+                    Waiting for live participants...
+                  </span>
+                ) : (
+                  roomParticipants.map((p) => (
+                    <span key={p.sessionId} className="badge health-HEALTHY" style={{ fontSize: '0.74rem' }}>
+                      {p.fullName} ({p.role})
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+
             {/* SLA Timers & Escalation Indicators */}
             {(() => {
               const ackSla = formatSlaCountdown(
@@ -724,6 +810,55 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
                 onRefreshOps();
               }}
             />
+
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 12,
+                background: 'var(--panel-inner)',
+                border: '1px solid var(--border)',
+                marginBottom: 12,
+              }}
+            >
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <StickyNote size={14} />
+                  <strong style={{ fontSize: '0.86rem' }}>Shared Investigation Notes</strong>
+                  <span className="badge">
+                    {sharedNotes && sharedNotes.version >= 0 ? `v${sharedNotes.version + 1}` : 'draft'}
+                  </span>
+                </div>
+                {sharedNotes?.updatedByName && (
+                  <span className="muted" style={{ fontSize: '0.75rem' }}>
+                    Last edited by {sharedNotes.updatedByName} at {formatTime(sharedNotes.updatedAt)}
+                  </span>
+                )}
+              </div>
+              <textarea
+                className="input"
+                rows={3}
+                readOnly={!canMutate}
+                placeholder="Shared investigation summary, hypotheses, and rollback checklist..."
+                value={sharedDraft}
+                onChange={(e) => setSharedDraft(e.target.value)}
+                style={{ width: '100%', resize: 'vertical', marginBottom: canMutate ? 8 : 0 }}
+              />
+              {canMutate && (
+                <div className="row-between">
+                  <span className="muted" style={{ fontSize: '0.74rem' }}>
+                    Optimistic version lock prevents overwriting concurrent edits.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={savingSharedNotes}
+                    onClick={() => void handleSaveSharedNotes()}
+                  >
+                    {savingSharedNotes ? 'Saving...' : 'Save Shared Notes'}
+                  </button>
+                </div>
+              )}
+            </div>
 
             <h3 style={{ fontSize: '0.9rem', marginBottom: 8 }}>
               <MessageSquare size={15} style={{ verticalAlign: 'text-bottom' }} />{' '}

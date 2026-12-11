@@ -30,6 +30,12 @@ public class IncidentEvent {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String message;
 
+    @Column(name = "client_message_id", length = 120)
+    private String clientMessageId;
+
+    @Column(name = "metadata_json", columnDefinition = "TEXT")
+    private String metadataJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -46,6 +52,21 @@ public class IncidentEvent {
             String message,
             Instant createdAt
     ) {
+        this(id, tenantId, incidentId, actorId, actorName, eventType, message, null, null, createdAt);
+    }
+
+    public IncidentEvent(
+            UUID id,
+            UUID tenantId,
+            UUID incidentId,
+            UUID actorId,
+            String actorName,
+            IncidentEventType eventType,
+            String message,
+            String clientMessageId,
+            String metadataJson,
+            Instant createdAt
+    ) {
         this.id = id;
         this.tenantId = tenantId;
         this.incidentId = incidentId;
@@ -53,6 +74,8 @@ public class IncidentEvent {
         this.actorName = actorName;
         this.eventType = eventType;
         this.message = message;
+        this.clientMessageId = clientMessageId;
+        this.metadataJson = metadataJson;
         this.createdAt = createdAt;
     }
 
@@ -63,5 +86,7 @@ public class IncidentEvent {
     public String getActorName() { return actorName; }
     public IncidentEventType getEventType() { return eventType; }
     public String getMessage() { return message; }
+    public String getClientMessageId() { return clientMessageId; }
+    public String getMetadataJson() { return metadataJson; }
     public Instant getCreatedAt() { return createdAt; }
 }

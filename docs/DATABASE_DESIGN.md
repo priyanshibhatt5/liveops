@@ -25,7 +25,7 @@ erDiagram
 
 ---
 
-## 2. Implemented Tables (`V1`–`V9`)
+## 2. Implemented Tables (`V1`–`V10`)
 
 | Migration | Table | Primary Key | Foreign Keys | Key Indexes & Unique Constraints |
 |---|---|---|---|---|
@@ -58,6 +58,8 @@ erDiagram
 | `V8` | `dead_letter_events` | `id (UUID)` | `tenant_id -> tenants(id)` | Stores exhausted outbox/Kafka failures + replay tracking (`replayed_at`), `idx_dlq_tenant_time` |
 | `V9` | `incident_intelligence_snapshots` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id -> incidents(id)` | `UNIQUE (tenant_id, incident_id)`, `idx_intelligence_tenant_computed`, `idx_intelligence_tenant_fingerprint`; stores ML/fallback fingerprint, risk band & full JSON snapshot |
 | `V9` | `incident_similarity_feedback` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id`, `similar_incident_id`, `submitted_by_id -> users(id)` | `UNIQUE (tenant_id, incident_id, similar_incident_id)`, `idx_similarity_feedback_tenant_incident` |
+| `V10` | `incident_events` (idempotent room events) | — | — | Adds `client_message_id`, `metadata_json`, `UNIQUE (tenant_id, incident_id, client_message_id)`, `idx_incident_events_tenant_inc_after` |
+| `V10` | `incident_shared_notes` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id -> incidents(id)`, `updated_by_id -> users(id)` | `UNIQUE (tenant_id, incident_id)`, `@Version` optimistic locking for concurrent shared notes |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -16,7 +16,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { api } from './api';
-import { createLiveOpsStompClient } from './ws';
+import { createLiveOpsStompClient, type LiveOpsSocketHandle } from './ws';
 import { AlertsPanel } from './components/AlertsPanel';
 import { ApplicationsPanel } from './components/ApplicationsPanel';
 import { DependencyGraph } from './components/DependencyGraph';
@@ -43,9 +43,11 @@ import type {
   OnlineResponderView,
   OutboxEventView,
   Role,
+  RoomParticipantView,
   RunbookView,
   ServiceDependencyView,
   ServiceView,
+  SharedNotesView,
   TeamView,
   UserView,
   WorkspaceTab,
@@ -106,6 +108,14 @@ export default function App() {
 
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [incidentEvents, setIncidentEvents] = useState<IncidentEventView[]>([]);
+  const [roomParticipants, setRoomParticipants] = useState<RoomParticipantView[]>([]);
+  const [sharedNotes, setSharedNotes] = useState<SharedNotesView | null>(null);
+
+  const socketRef = useRef<LiveOpsSocketHandle | null>(null);
+  const selectedIncidentIdRef = useRef<string | null>(null);
+  const incidentEventsRef = useRef<IncidentEventView[]>([]);
+  selectedIncidentIdRef.current = selectedIncidentId;
+  incidentEventsRef.current = incidentEvents;
 
   // Team member & org team creation
   const [teams, setTeams] = useState<TeamView[]>([]);
@@ -255,24 +265,71 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [token]);
 
-  // Load events when selected incident changes
+  // Load room snapshot + subscribe STOMP room when selected incident changes
   useEffect(() => {
     if (!token || !selectedIncidentId) {
       setIncidentEvents([]);
+      setRoomParticipants([]);
+      setSharedNotes(null);
+      socketRef.current?.subscribeRoom(null);
       return;
     }
+    socketRef.current?.subscribeRoom(selectedIncidentId);
     api
-      .listIncidentEvents(token, selectedIncidentId)
-      .then(setIncidentEvents)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load events'));
+      .getIncidentRoom(token, selectedIncidentId)
+      .then((room) => {
+        if (selectedIncidentIdRef.current !== selectedIncidentId) return;
+        setIncidentEvents(room.events);
+        setRoomParticipants(room.participants);
+        setSharedNotes(room.sharedNotes);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load incident room'));
   }, [token, selectedIncidentId]);
 
-  // Live STOMP WebSocket connection
+  // Keep active incident room STOMP presence fresh
+  useEffect(() => {
+    if (!wsConnected || !selectedIncidentId) return;
+    socketRef.current?.publish(`/app/incidents/${selectedIncidentId}/heartbeat`, {});
+    const hbTimer = window.setInterval(() => {
+      if (selectedIncidentIdRef.current) {
+        socketRef.current?.publish(`/app/incidents/${selectedIncidentIdRef.current}/heartbeat`, {});
+      }
+    }, 20000);
+    return () => window.clearInterval(hbTimer);
+  }, [wsConnected, selectedIncidentId]);
+
+  // Persistent STOMP WebSocket connection across incident switches
   useEffect(() => {
     if (!token || !user?.tenantId) return;
 
-    const client = createLiveOpsStompClient(token, user.tenantId, {
+    const handle = createLiveOpsStompClient(token, user.tenantId, {
       onConnectionChange: setWsConnected,
+      onReconnect: () => {
+        const incId = selectedIncidentIdRef.current;
+        if (!incId) return;
+        const events = incidentEventsRef.current;
+        const afterIso = events.length > 0 ? events[events.length - 1].createdAt : undefined;
+        void api
+          .getIncidentRoom(token, incId, afterIso)
+          .then((delta) => {
+            if (selectedIncidentIdRef.current !== incId) return;
+            setIncidents((prev) =>
+              prev.map((i) => (i.id === delta.incident.id ? delta.incident : i))
+            );
+            if (delta.events.length > 0) {
+              setIncidentEvents((prev) => {
+                const seen = new Set(prev.map((e) => e.id));
+                const next = delta.events.filter((e) => !seen.has(e.id));
+                return next.length > 0 ? [...prev, ...next] : prev;
+              });
+            }
+            setRoomParticipants(delta.participants);
+            setSharedNotes(delta.sharedNotes);
+          })
+          .catch(() => {
+            // fallback gracefully if transient error on catch-up
+          });
+      },
       onIncidentMessage: (msg) => {
         setIncidents((prev) => {
           const exists = prev.some((i) => i.id === msg.incident.id);
@@ -286,13 +343,35 @@ export default function App() {
 
         setSelectedIncidentId((curr) => curr ?? msg.incident.id);
 
-        if (msg.latestEvent && msg.incident.id === selectedIncidentId) {
+        if (msg.latestEvent && msg.incident.id === selectedIncidentIdRef.current) {
           setIncidentEvents((prev) => {
             if (prev.some((e) => e.id === msg.latestEvent!.id)) return prev;
             return [...prev, msg.latestEvent!];
           });
         }
         void refreshOpsPanels(token);
+      },
+      onRoomEvent: (roomEvt) => {
+        if (roomEvt.incident) {
+          const inc = roomEvt.incident;
+          setIncidents((prev) =>
+            prev.map((i) => (i.id === inc.id ? inc : i))
+          );
+        }
+        if (roomEvt.incidentId === selectedIncidentIdRef.current) {
+          if (roomEvt.participants) {
+            setRoomParticipants(roomEvt.participants);
+          }
+          if (roomEvt.sharedNotes) {
+            setSharedNotes(roomEvt.sharedNotes);
+          }
+          if (roomEvt.latestEvent) {
+            const ev = roomEvt.latestEvent;
+            setIncidentEvents((prev) =>
+              prev.some((item) => item.id === ev.id) ? prev : [...prev, ev]
+            );
+          }
+        }
       },
       onServiceUpdate: (updatedSvc) => {
         setServices((prev) => {
@@ -304,11 +383,17 @@ export default function App() {
       },
     });
 
+    socketRef.current = handle;
+    if (selectedIncidentIdRef.current) {
+      handle.subscribeRoom(selectedIncidentIdRef.current);
+    }
+
     return () => {
-      void client.deactivate();
+      socketRef.current = null;
+      void handle.deactivate();
       setWsConnected(false);
     };
-  }, [token, user?.tenantId, selectedIncidentId, refreshOpsPanels]);
+  }, [token, user?.tenantId, refreshOpsPanels]);
 
   const handleAuthenticated = (resp: AuthResponse, isNewRegistration: boolean) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, resp.token);
@@ -715,8 +800,24 @@ export default function App() {
             githubActivities={githubActivities}
             selectedIncidentId={selectedIncidentId}
             incidentEvents={incidentEvents}
+            roomParticipants={roomParticipants}
+            sharedNotes={sharedNotes}
+            wsConnected={wsConnected}
             canMutate={canMutate}
             onSelectIncident={(id) => setSelectedIncidentId(id)}
+            onSendStompChat={(incId, msg, clientMessageId) =>
+              socketRef.current?.publish(`/app/incidents/${incId}/chat`, {
+                message: msg,
+                clientMessageId,
+              }) ?? false
+            }
+            onSendStompNote={(incId, note, clientMessageId) =>
+              socketRef.current?.publish(`/app/incidents/${incId}/note`, {
+                note,
+                clientMessageId,
+              }) ?? false
+            }
+            onSharedNotesUpdated={(notes) => setSharedNotes(notes)}
             onIncidentUpdated={(updated) => {
               setIncidents((prev) => {
                 const exists = prev.some((i) => i.id === updated.id);

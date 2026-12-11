@@ -13,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -107,9 +108,10 @@ public class IncidentController {
     @GetMapping("/{incidentId}/events")
     public List<IncidentEventView> events(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
-            @PathVariable UUID incidentId
+            @PathVariable UUID incidentId,
+            @RequestParam(required = false) Instant after
     ) {
-        return incidentService.listEvents(principal.tenantId(), incidentId);
+        return incidentService.listEvents(principal.tenantId(), incidentId, after);
     }
 
     @PostMapping("/{incidentId}/notes")
@@ -120,7 +122,7 @@ public class IncidentController {
             @PathVariable UUID incidentId,
             @Valid @RequestBody InvestigationNoteRequest request
     ) {
-        return incidentService.addInvestigationNote(principal, incidentId, request.note());
+        return incidentService.addInvestigationNote(principal, incidentId, request.note(), request.clientMessageId());
     }
 
     @PostMapping("/{incidentId}/chat")
@@ -131,7 +133,7 @@ public class IncidentController {
             @PathVariable UUID incidentId,
             @Valid @RequestBody ChatMessageRequest request
     ) {
-        return incidentService.postChatMessage(principal, incidentId, request.message());
+        return incidentService.postChatMessage(principal, incidentId, request.message(), request.clientMessageId());
     }
 
     @GetMapping("/{incidentId}/alerts")

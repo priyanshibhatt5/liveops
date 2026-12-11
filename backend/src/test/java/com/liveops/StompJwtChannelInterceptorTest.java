@@ -1,11 +1,14 @@
 package com.liveops;
 
 import com.liveops.config.AppProperties;
+import com.liveops.domain.Incident;
 import com.liveops.domain.Role;
+import com.liveops.repository.IncidentRepository;
 import com.liveops.security.JwtService;
 import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.security.StompJwtChannelInterceptor;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -16,6 +19,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -73,6 +77,54 @@ class StompJwtChannelInterceptorTest {
         otherSub.setDestination("/topic/tenants/" + tenantB + "/incidents");
         assertThrows(AccessDeniedException.class, () -> interceptor.preSend(
                 MessageBuilder.createMessage(new byte[0], otherSub.getMessageHeaders()),
+                dummyChannel
+        ));
+
+        // Non-tenant topic must also be rejected
+        StompHeaderAccessor nonTenantSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        nonTenantSub.setUser(userAuth);
+        nonTenantSub.setDestination("/topic/global");
+        assertThrows(AccessDeniedException.class, () -> interceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], nonTenantSub.getMessageHeaders()),
+                dummyChannel
+        ));
+    }
+
+    @Test
+    void enforcesIncidentRoomOwnershipAndViewerWriteProtection() {
+        UUID tenantA = UUID.randomUUID();
+        UUID ownedIncId = UUID.randomUUID();
+        UUID unownedIncId = UUID.randomUUID();
+
+        IncidentRepository repo = Mockito.mock(IncidentRepository.class);
+        Mockito.when(repo.findByIdAndTenantId(ownedIncId, tenantA)).thenReturn(Optional.of(Mockito.mock(Incident.class)));
+        Mockito.when(repo.findByIdAndTenantId(unownedIncId, tenantA)).thenReturn(Optional.empty());
+
+        StompJwtChannelInterceptor strictInterceptor = new StompJwtChannelInterceptor(jwtService, repo);
+        LiveOpsPrincipal viewerPrincipal = new LiveOpsPrincipal(UUID.randomUUID(), tenantA, "v@acme.io", "Viewer", Role.VIEWER);
+        var viewerAuth = new UsernamePasswordAuthenticationToken(viewerPrincipal, null, List.of());
+
+        StompHeaderAccessor ownedRoomSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        ownedRoomSub.setUser(viewerAuth);
+        ownedRoomSub.setDestination("/topic/tenants/" + tenantA + "/incidents/" + ownedIncId);
+        assertDoesNotThrow(() -> strictInterceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], ownedRoomSub.getMessageHeaders()),
+                dummyChannel
+        ));
+
+        StompHeaderAccessor unownedRoomSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        unownedRoomSub.setUser(viewerAuth);
+        unownedRoomSub.setDestination("/topic/tenants/" + tenantA + "/incidents/" + unownedIncId);
+        assertThrows(AccessDeniedException.class, () -> strictInterceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], unownedRoomSub.getMessageHeaders()),
+                dummyChannel
+        ));
+
+        StompHeaderAccessor viewerChatSend = StompHeaderAccessor.create(StompCommand.SEND);
+        viewerChatSend.setUser(viewerAuth);
+        viewerChatSend.setDestination("/app/incidents/" + ownedIncId + "/chat");
+        assertThrows(AccessDeniedException.class, () -> strictInterceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], viewerChatSend.getMessageHeaders()),
                 dummyChannel
         ));
     }

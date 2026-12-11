@@ -24,10 +24,13 @@ import type {
   OnlineResponderView,
   OutboxEventView,
   Role,
+  RoomParticipantView,
+  RoomStateView,
   RunbookView,
   ServiceDependencyView,
   ServiceLogView,
   ServiceView,
+  SharedNotesView,
   SimilarityFeedbackView,
   TeamView,
   UserView,
@@ -370,10 +373,15 @@ export const api = {
       token
     ),
 
-  addInvestigationNote: (token: string, incidentId: string, note: string) =>
+  addInvestigationNote: (
+    token: string,
+    incidentId: string,
+    note: string,
+    clientMessageId?: string
+  ) =>
     request<IncidentEventView>(
       `/api/incidents/${incidentId}/notes`,
-      { method: 'POST', body: JSON.stringify({ note }) },
+      { method: 'POST', body: JSON.stringify({ note, clientMessageId }) },
       token
     ),
 
@@ -383,13 +391,50 @@ export const api = {
   listIncidentNotifications: (token: string, incidentId: string) =>
     request<NotificationLogView[]>(`/api/incidents/${incidentId}/notifications`, {}, token),
 
-  listIncidentEvents: (token: string, incidentId: string) =>
-    request<IncidentEventView[]>(`/api/incidents/${incidentId}/events`, {}, token),
+  listIncidentEvents: (token: string, incidentId: string, after?: string) => {
+    const suffix = after ? `?after=${encodeURIComponent(after)}` : '';
+    return request<IncidentEventView[]>(`/api/incidents/${incidentId}/events${suffix}`, {}, token);
+  },
 
-  sendIncidentChat: (token: string, incidentId: string, message: string) =>
+  sendIncidentChat: (
+    token: string,
+    incidentId: string,
+    message: string,
+    clientMessageId?: string
+  ) =>
     request<IncidentEventView>(
       `/api/incidents/${incidentId}/chat`,
-      { method: 'POST', body: JSON.stringify({ message }) },
+      { method: 'POST', body: JSON.stringify({ message, clientMessageId }) },
+      token
+    ),
+
+  getIncidentRoom: (token: string, incidentId: string, after?: string) => {
+    const suffix = after ? `?after=${encodeURIComponent(after)}` : '';
+    return request<RoomStateView>(`/api/v1/incidents/${incidentId}/room${suffix}`, {}, token);
+  },
+
+  joinIncidentRoom: (token: string, incidentId: string, sessionId?: string) =>
+    request<RoomParticipantView[]>(
+      `/api/v1/incidents/${incidentId}/room/join`,
+      { method: 'POST', body: JSON.stringify({ sessionId }) },
+      token
+    ),
+
+  leaveIncidentRoom: (token: string, incidentId: string, sessionId?: string) =>
+    request<RoomParticipantView[]>(
+      `/api/v1/incidents/${incidentId}/room/leave`,
+      { method: 'POST', body: JSON.stringify({ sessionId }) },
+      token
+    ),
+
+  updateSharedNotes: (
+    token: string,
+    incidentId: string,
+    body: { content: string; expectedVersion?: number | null; clientMessageId?: string }
+  ) =>
+    request<SharedNotesView>(
+      `/api/v1/incidents/${incidentId}/room/shared-notes`,
+      { method: 'PUT', body: JSON.stringify(body) },
       token
     ),
 

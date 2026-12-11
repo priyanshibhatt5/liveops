@@ -1,27 +1,47 @@
-import { Client } from '@stomp/stompjs';
-import type { RealtimeIncidentMessage, ServiceView } from './types';
+import { Client, type StompSubscription } from '@stomp/stompjs';
+import type {
+  RealtimeIncidentMessage,
+  RoomEventBroadcast,
+  ServiceView,
+} from './types';
 
 export interface LiveOpsSocketHandlers {
   onConnectionChange: (connected: boolean) => void;
+  onReconnect?: () => void;
   onIncidentMessage: (msg: RealtimeIncidentMessage) => void;
   onServiceUpdate: (service: ServiceView) => void;
+  onRoomEvent?: (evt: RoomEventBroadcast) => void;
+}
+
+export interface LiveOpsSocketHandle {
+  subscribeRoom: (incidentId: string | null) => void;
+  publish: (destination: string, body: unknown) => boolean;
+  deactivate: () => Promise<void>;
 }
 
 export function createLiveOpsStompClient(
   token: string,
   tenantId: string,
   handlers: LiveOpsSocketHandlers
-): Client {
+): LiveOpsSocketHandle {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const brokerURL = `${protocol}//${window.location.host}/ws`;
+
+  let hasConnectedOnce = false;
+  let activeIncidentId: string | null = null;
+  let roomSub: StompSubscription | null = null;
 
   const client = new Client({
     brokerURL,
     connectHeaders: {
       Authorization: `Bearer ${token}`,
     },
-    reconnectDelay: 3000,
+    reconnectDelay: 2500,
+    heartbeatIncoming: 10000,
+    heartbeatOutgoing: 10000,
     onConnect: () => {
+      const isReconnect = hasConnectedOnce;
+      hasConnectedOnce = true;
       handlers.onConnectionChange(true);
 
       client.subscribe(`/topic/tenants/${tenantId}/incidents`, (frame) => {
@@ -41,6 +61,11 @@ export function createLiveOpsStompClient(
           // ignore malformed frames
         }
       });
+
+      applyRoomSubscription(activeIncidentId);
+      if (isReconnect && handlers.onReconnect) {
+        handlers.onReconnect();
+      }
     },
     onWebSocketClose: () => {
       handlers.onConnectionChange(false);
@@ -50,6 +75,57 @@ export function createLiveOpsStompClient(
     },
   });
 
+  function applyRoomSubscription(nextIncidentId: string | null) {
+    if (roomSub) {
+      roomSub.unsubscribe();
+      roomSub = null;
+    }
+    if (!nextIncidentId || !client.connected) {
+      return;
+    }
+    roomSub = client.subscribe(
+      `/topic/tenants/${tenantId}/incidents/${nextIncidentId}`,
+      (frame) => {
+        try {
+          const payload = JSON.parse(frame.body) as RoomEventBroadcast;
+          handlers.onRoomEvent?.(payload);
+        } catch {
+          // ignore malformed frames
+        }
+      }
+    );
+    client.publish({
+      destination: `/app/incidents/${nextIncidentId}/join`,
+      body: '{}',
+    });
+  }
+
   client.activate();
-  return client;
+
+  return {
+    subscribeRoom: (incidentId: string | null) => {
+      if (activeIncidentId === incidentId && roomSub) {
+        return;
+      }
+      activeIncidentId = incidentId;
+      applyRoomSubscription(incidentId);
+    },
+    publish: (destination: string, body: unknown): boolean => {
+      if (!client.connected) {
+        return false;
+      }
+      client.publish({
+        destination,
+        body: JSON.stringify(body),
+      });
+      return true;
+    },
+    deactivate: async () => {
+      if (roomSub) {
+        roomSub.unsubscribe();
+        roomSub = null;
+      }
+      await client.deactivate();
+    },
+  };
 }

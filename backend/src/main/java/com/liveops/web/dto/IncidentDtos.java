@@ -24,7 +24,14 @@ public final class IncidentDtos {
 
     public record AssignIncidentRequest(@NotNull UUID assigneeId) {}
 
-    public record ChatMessageRequest(@NotBlank @Size(max = 2000) String message) {}
+    public record ChatMessageRequest(
+            @NotBlank @Size(max = 2000) String message,
+            @Size(max = 120) String clientMessageId
+    ) {
+        public ChatMessageRequest(String message) {
+            this(message, null);
+        }
+    }
 
     public record InvestigateIncidentRequest(@Size(max = 2000) String note) {}
 
@@ -32,7 +39,14 @@ public final class IncidentDtos {
 
     public record ReopenIncidentRequest(@Size(max = 2000) String reason) {}
 
-    public record InvestigationNoteRequest(@NotBlank @Size(max = 2000) String note) {}
+    public record InvestigationNoteRequest(
+            @NotBlank @Size(max = 2000) String note,
+            @Size(max = 120) String clientMessageId
+    ) {
+        public InvestigationNoteRequest(String note) {
+            this(note, null);
+        }
+    }
 
     public record WebhookAlertRequest(
             @NotBlank @Size(max = 200) String title,

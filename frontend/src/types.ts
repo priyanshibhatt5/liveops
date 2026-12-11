@@ -34,7 +34,10 @@ export type IncidentEventType =
   | 'ESCALATED'
   | 'SLA_BREACHED'
   | 'STATUS_CHANGED'
-  | 'CHAT_MESSAGE';
+  | 'CHAT_MESSAGE'
+  | 'PARTICIPANT_JOINED'
+  | 'PARTICIPANT_LEFT'
+  | 'SHARED_NOTES_UPDATED';
 
 export interface UserView {
   id: string;
@@ -459,5 +462,44 @@ export interface SimilarityFeedbackView {
   note: string | null;
   submittedById: string | null;
   createdAt: string;
+}
+
+export interface RoomParticipantView {
+  tenantId: string;
+  incidentId: string;
+  userId: string;
+  fullName: string;
+  role: string;
+  sessionId: string;
+  joinedAt: string;
+  lastSeenAt: string;
+}
+
+export interface SharedNotesView {
+  incidentId: string;
+  content: string;
+  updatedById: string | null;
+  updatedByName: string | null;
+  version: number;
+  updatedAt: string | null;
+}
+
+export interface RoomStateView {
+  incident: IncidentView;
+  events: IncidentEventView[];
+  sharedNotes: SharedNotesView;
+  participants: RoomParticipantView[];
+  serverTime: string;
+}
+
+export interface RoomEventBroadcast {
+  action: string;
+  incidentId: string;
+  incident: IncidentView | null;
+  latestEvent: IncidentEventView | null;
+  sharedNotes: SharedNotesView | null;
+  participants: RoomParticipantView[] | null;
+  actor: RoomParticipantView | null;
+  timestamp: string;
 }
 

@@ -6,12 +6,18 @@ import com.liveops.modules.alerts.AlertEngineProperties;
 import com.liveops.modules.alerts.AlertRecordRepository;
 import com.liveops.modules.alerts.SeverityCalculator;
 import com.liveops.modules.audit.AuditService;
+import com.liveops.modules.collaboration.CollaborationDtos.RoomEventBroadcast;
+import com.liveops.modules.collaboration.CollaborationDtos.RoomParticipantView;
+import com.liveops.modules.collaboration.IncidentRoomPresenceStore;
+import com.liveops.modules.shared.ShortLivedStateStore;
 import com.liveops.repository.*;
 import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.web.dto.IncidentDtos.*;
 import com.liveops.web.dto.OperationsDtos.NotificationLogView;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -53,6 +59,8 @@ public class IncidentService {
     private final AuditService auditService;
     private final RealtimeBroadcaster broadcaster;
     private final TransactionTemplate requiresNewTx;
+    private final ShortLivedStateStore shortLivedStateStore;
+    private final IncidentRoomPresenceStore roomPresenceStore;
     private final Counter incidentsCreatedCounter;
     private final Counter alertsDeduplicatedCounter;
     private final Counter slaBreachesCounter;
@@ -77,6 +85,33 @@ public class IncidentService {
             PlatformTransactionManager transactionManager,
             MeterRegistry meterRegistry
     ) {
+        this(incidentRepository, eventRepository, serviceRepository, userRepository, policyRepository,
+                notificationRepository, alertRecordRepository, dependencyService, severityCalculator,
+                alertProperties, outboxService, notificationDispatchService, auditService, broadcaster,
+                transactionManager, meterRegistry, null, null);
+    }
+
+    @Autowired
+    public IncidentService(
+            IncidentRepository incidentRepository,
+            IncidentEventRepository eventRepository,
+            MonitoredServiceRepository serviceRepository,
+            UserRepository userRepository,
+            EscalationPolicyRepository policyRepository,
+            NotificationLogRepository notificationRepository,
+            AlertRecordRepository alertRecordRepository,
+            ServiceDependencyService dependencyService,
+            SeverityCalculator severityCalculator,
+            AlertEngineProperties alertProperties,
+            OutboxService outboxService,
+            NotificationDispatchService notificationDispatchService,
+            AuditService auditService,
+            RealtimeBroadcaster broadcaster,
+            PlatformTransactionManager transactionManager,
+            MeterRegistry meterRegistry,
+            ShortLivedStateStore shortLivedStateStore,
+            IncidentRoomPresenceStore roomPresenceStore
+    ) {
         this.incidentRepository = incidentRepository;
         this.eventRepository = eventRepository;
         this.serviceRepository = serviceRepository;
@@ -91,6 +126,8 @@ public class IncidentService {
         this.notificationDispatchService = notificationDispatchService;
         this.auditService = auditService;
         this.broadcaster = broadcaster;
+        this.shortLivedStateStore = shortLivedStateStore;
+        this.roomPresenceStore = roomPresenceStore;
         this.requiresNewTx = new TransactionTemplate(transactionManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.incidentsCreatedCounter = Counter.builder("liveops.incidents.created")
@@ -142,10 +179,17 @@ public class IncidentService {
 
     @Transactional(readOnly = true)
     public List<IncidentEventView> listEvents(UUID tenantId, UUID incidentId) {
+        return listEvents(tenantId, incidentId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<IncidentEventView> listEvents(UUID tenantId, UUID incidentId, Instant after) {
         incidentRepository.findByIdAndTenantId(incidentId, tenantId)
                 .orElseThrow(() -> new NotFoundException("Incident not found"));
-        return eventRepository.findByIncidentIdAndTenantIdOrderByCreatedAtAsc(incidentId, tenantId)
-                .stream()
+        List<IncidentEvent> rows = after == null
+                ? eventRepository.findByIncidentIdAndTenantIdOrderByCreatedAtAsc(incidentId, tenantId)
+                : eventRepository.findByIncidentIdAndTenantIdAndCreatedAtAfterOrderByCreatedAtAsc(incidentId, tenantId, after);
+        return rows.stream()
                 .map(this::toEventView)
                 .toList();
     }
@@ -621,54 +665,116 @@ public class IncidentService {
 
     @Transactional
     public IncidentEventView addInvestigationNote(LiveOpsPrincipal actor, UUID incidentId, String note) {
-        Incident incident = incidentRepository.findByIdAndTenantId(incidentId, actor.tenantId())
-                .orElseThrow(() -> new NotFoundException("Incident not found"));
-        Instant now = Instant.now();
-        IncidentEvent event = saveEvent(
-                actor.tenantId(),
-                incident.getId(),
-                actor.userId(),
-                actor.fullName(),
-                IncidentEventType.NOTE_ADDED,
-                note.trim(),
-                now
-        );
-        auditService.record(
-                actor.tenantId(),
-                actor.userId(),
-                actor.email(),
-                "INCIDENT_NOTE_ADDED",
-                "INCIDENT",
-                incident.getId().toString(),
-                "Added investigation note"
-        );
-        IncidentEventView view = toEventView(event);
-        broadcastIncidentUpdate("INCIDENT_UPDATED", toView(incident), view);
-        return view;
+        return addInvestigationNote(actor, incidentId, note, null);
+    }
+
+    @Transactional
+    public IncidentEventView addInvestigationNote(
+            LiveOpsPrincipal actor,
+            UUID incidentId,
+            String note,
+            String clientMessageId
+    ) {
+        return saveIdempotentMessageEvent(actor, incidentId, IncidentEventType.NOTE_ADDED, note.trim(), clientMessageId, "INCIDENT_NOTE_ADDED", "INCIDENT_UPDATED");
     }
 
     @Transactional
     public IncidentEventView postChatMessage(LiveOpsPrincipal actor, UUID incidentId, String message) {
+        return postChatMessage(actor, incidentId, message, null);
+    }
+
+    @Transactional
+    public IncidentEventView postChatMessage(
+            LiveOpsPrincipal actor,
+            UUID incidentId,
+            String message,
+            String clientMessageId
+    ) {
+        return saveIdempotentMessageEvent(actor, incidentId, IncidentEventType.CHAT_MESSAGE, message.trim(), clientMessageId, null, "INCIDENT_CHAT");
+    }
+
+    private IncidentEventView saveIdempotentMessageEvent(
+            LiveOpsPrincipal actor,
+            UUID incidentId,
+            IncidentEventType eventType,
+            String content,
+            String rawClientMsgId,
+            String auditAction,
+            String broadcastAction
+    ) {
         Incident incident = incidentRepository.findByIdAndTenantId(incidentId, actor.tenantId())
                 .orElseThrow(() -> new NotFoundException("Incident not found"));
 
-        Instant now = Instant.now();
-        IncidentEvent event = saveEvent(
-                actor.tenantId(),
-                incident.getId(),
-                actor.userId(),
-                actor.fullName(),
-                IncidentEventType.CHAT_MESSAGE,
-                message.trim(),
-                now
-        );
+        String clientMessageId = (rawClientMsgId != null && !rawClientMsgId.isBlank()) ? rawClientMsgId.trim() : null;
+        if (clientMessageId != null) {
+            var existing = eventRepository.findByTenantIdAndIncidentIdAndClientMessageId(
+                    actor.tenantId(), incidentId, clientMessageId);
+            if (existing.isPresent()) {
+                return toEventView(existing.get());
+            }
+            if (shortLivedStateStore != null) {
+                // Fast short-lived check; authoritative unique constraint catches concurrent races below
+                shortLivedStateStore.putIfAbsent(
+                        "inc_evt:" + actor.tenantId() + ":" + incidentId + ":" + clientMessageId,
+                        "1",
+                        Duration.ofMinutes(10)
+                );
+            }
+        }
 
-        IncidentEventView eventView = toEventView(event);
-        broadcaster.broadcast(
-                "/topic/tenants/" + actor.tenantId() + "/incidents/" + incident.getId() + "/chat",
-                eventView
-        );
-        broadcastIncidentUpdate("INCIDENT_CHAT", toView(incident), eventView);
+        IncidentEvent savedEvent;
+        if (clientMessageId != null) {
+            try {
+                savedEvent = requiresNewTx.execute(status -> eventRepository.saveAndFlush(new IncidentEvent(
+                        UUID.randomUUID(),
+                        actor.tenantId(),
+                        incident.getId(),
+                        actor.userId(),
+                        actor.fullName(),
+                        eventType,
+                        content,
+                        clientMessageId,
+                        null,
+                        Instant.now()
+                )));
+            } catch (DataIntegrityViolationException duplicate) {
+                IncidentEvent winner = requiresNewTx.execute(status -> eventRepository
+                        .findByTenantIdAndIncidentIdAndClientMessageId(actor.tenantId(), incidentId, clientMessageId)
+                        .orElseThrow(() -> duplicate));
+                return toEventView(winner);
+            }
+        } else {
+            savedEvent = saveEvent(
+                    actor.tenantId(),
+                    incident.getId(),
+                    actor.userId(),
+                    actor.fullName(),
+                    eventType,
+                    content,
+                    Instant.now()
+            );
+        }
+
+        if (auditAction != null) {
+            auditService.record(
+                    actor.tenantId(),
+                    actor.userId(),
+                    actor.email(),
+                    auditAction,
+                    "INCIDENT",
+                    incident.getId().toString(),
+                    "Added investigation note"
+            );
+        }
+
+        IncidentEventView eventView = toEventView(savedEvent);
+        if (eventType == IncidentEventType.CHAT_MESSAGE) {
+            broadcaster.broadcast(
+                    "/topic/tenants/" + actor.tenantId() + "/incidents/" + incident.getId() + "/chat",
+                    eventView
+            );
+        }
+        broadcastIncidentUpdate(broadcastAction, toView(incident), eventView);
         return eventView;
     }
 
@@ -992,6 +1098,22 @@ public class IncidentService {
         broadcaster.broadcast(
                 "/topic/tenants/" + incident.tenantId() + "/incidents",
                 new RealtimeIncidentMessage(action, incident, latestEvent)
+        );
+        List<RoomParticipantView> participants = roomPresenceStore != null
+                ? roomPresenceStore.listParticipants(incident.tenantId(), incident.id())
+                : List.of();
+        broadcaster.broadcast(
+                "/topic/tenants/" + incident.tenantId() + "/incidents/" + incident.id(),
+                new RoomEventBroadcast(
+                        action,
+                        incident.id(),
+                        incident,
+                        latestEvent,
+                        null,
+                        participants,
+                        null,
+                        Instant.now()
+                )
         );
     }
 
