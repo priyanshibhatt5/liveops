@@ -48,3 +48,10 @@ liveops:
   rate-limit:
     enabled: ${LIVEOPS_RATE_LIMIT_ENABLED:true}
     requests-per-minute: ${LIVEOPS_RATE_LIMIT_RPM:240}
+  telemetry:
+    max-batch-size: ${LIVEOPS_TELEMETRY_MAX_BATCH_SIZE:250}
+    metric-retention-days: ${LIVEOPS_METRIC_RETENTION_DAYS:14}
+    log-retention-days: ${LIVEOPS_LOG_RETENTION_DAYS:7}
+    alert-retention-days: ${LIVEOPS_ALERT_RETENTION_DAYS:30}
+    anomaly-retention-days: ${LIVEOPS_ANOMALY_RETENTION_DAYS:30}
+    cleanup-enabled: ${LIVEOPS_TELEMETRY_CLEANUP_ENABLED:true}

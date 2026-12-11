@@ -25,7 +25,7 @@ erDiagram
 
 ---
 
-## 2. Implemented Tables (`V1`–`V5`)
+## 2. Implemented Tables (`V1`–`V6`)
 
 | Migration | Table | Primary Key | Foreign Keys | Key Indexes & Unique Constraints |
 |---|---|---|---|---|
@@ -49,16 +49,18 @@ erDiagram
 | `V4` | `audit_logs` | `id (UUID)` | `tenant_id -> tenants(id)` | `idx_audit_tenant_time (tenant_id, created_at DESC)` |
 | `V5` | `refresh_tokens` | `id (UUID)` | `tenant_id -> tenants(id)`, `user_id -> users(id)` | `UNIQUE (token_hash)`, `idx_refresh_user (user_id, revoked_at)` |
 | `V5` | `users` (role update) | — | — | Migrates `RESPONDER` -> `ENGINEER`; active roles: `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER`, `VIEWER` |
+| `V6` | `metric_samples` | `id (UUID)` | `tenant_id`, `application_id`, `service_id -> monitored_services(id)` | `idx_metrics_tenant_service_time (tenant_id, service_id, recorded_at DESC)`, `idx_metrics_service_name_time`, `idx_metrics_ingested_at` |
+| `V6` | `service_logs` | `id (UUID)` | `tenant_id`, `application_id`, `service_id -> monitored_services(id)` | `chk_service_log_level`, `idx_logs_tenant_service_time`, `idx_logs_tenant_level_time`, `idx_logs_ingested_at` |
+| `V6` | `alert_records` | `id (UUID)` | `tenant_id`, `application_id`, `service_id`, `incident_id` | `UNIQUE (tenant_id, idempotency_key)`, `chk_alert_status`, `idx_alerts_tenant_service_time`, `idx_alerts_tenant_fp_status`, `idx_alerts_received_at` |
+| `V6` | `anomaly_detections` | `id (UUID)` | `tenant_id`, `application_id`, `service_id -> monitored_services(id)` | `idx_anomaly_tenant_service_time`, `idx_anomaly_detected_at` |
+
+### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
+* Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.
+* Default retention windows (`application.yml`): metrics `14d`, structured logs `7d`, alert records `30d`, anomaly detections `30d`. Batch ingestion writes in bounded chunks of `100` rows via `JdbcTemplate.batchUpdate` (`max-batch-size=250`).
 
 ---
 
-## 3. Planned Tables (`V6`–`V7` in Subsequent Phases)
-
-### `V6` — Telemetry, Logs, Alerts & Anomaly Detection
-* `metric_samples (id PK, tenant_id FK, service_id FK, latency_p95_ms, error_rate, request_rate, db_pool_usage_pct, queue_depth, cpu_pct, recorded_at)` — `idx_metrics_service_time (service_id, recorded_at DESC)`
-* `service_logs (id PK, tenant_id FK, service_id FK, level, message, trace_id, metadata_json, logged_at)` — `idx_logs_service_time (service_id, logged_at DESC)`
-* `alert_records (id PK, tenant_id FK, service_id FK, incident_id FK, idempotency_key, fingerprint, source, severity, title, payload_json, received_at)` — `UNIQUE (tenant_id, idempotency_key)`
-* `anomaly_detections (id PK, tenant_id FK, service_id FK, score, is_anomaly, confidence, model_version, contributing_features_json, fallback_used, detected_at)` — `idx_anomaly_service_time (service_id, detected_at DESC)`
+## 3. Planned Tables (`V7` in Subsequent Phases)
 
 ### `V7` — Closed-Loop Remediation, Regression & Deployment Intelligence
 * `incident_similarity_feedback (id PK, tenant_id FK, incident_id FK, matched_incident_id FK, helpful BOOLEAN, reviewer_id FK, created_at)`

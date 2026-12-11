@@ -61,6 +61,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || uri.startsWith("/api/v1/auth/register")
                 || uri.startsWith("/api/v1/auth/refresh")
                 || uri.startsWith("/api/webhooks/")
+                || uri.startsWith("/api/v1/webhooks/")
                 || uri.startsWith("/api/v1/telemetry/");
     }
 

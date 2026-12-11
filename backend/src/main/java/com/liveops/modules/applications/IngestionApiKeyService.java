@@ -135,16 +135,30 @@ public class IngestionApiKeyService {
             return Optional.empty();
         }
         String hash = sha256Hex(rawKey.trim());
-        Optional<IngestionApiKey> found = keyRepository.findByKeyHashAndActiveTrue(hash);
-        found.ifPresent(key -> {
-            key.markUsed(Instant.now());
-            keyRepository.save(key);
-        });
-        return found.map(k -> new ApiKeyPrincipal(
-                k.getId(),
-                k.getTenantId(),
-                k.getApplicationId(),
-                k.getKeyPrefix()
+        Optional<IngestionApiKey> maybeKey = keyRepository.findByKeyHash(hash);
+        if (maybeKey.isEmpty()) {
+            return Optional.empty();
+        }
+        IngestionApiKey key = maybeKey.get();
+        if (!key.isActive()) {
+            auditService.record(
+                    key.getTenantId(),
+                    null,
+                    "api-key:" + key.getKeyPrefix(),
+                    "API_KEY_REJECTED_REVOKED",
+                    "INGESTION_API_KEY",
+                    key.getId().toString(),
+                    "Rejected revoked ingestion API key prefix " + key.getKeyPrefix()
+            );
+            return Optional.empty();
+        }
+        key.markUsed(Instant.now());
+        keyRepository.save(key);
+        return Optional.of(new ApiKeyPrincipal(
+                key.getId(),
+                key.getTenantId(),
+                key.getApplicationId(),
+                key.getKeyPrefix()
         ));
     }
 

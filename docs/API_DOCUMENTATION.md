@@ -36,12 +36,17 @@
 | API Keys (v1) | `GET/POST /api/v1/applications/{id}/api-keys`, `POST .../rotate`, `DELETE .../{keyId}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | SHA-256 key issue, rotate, revoke |
 | Ingestion Auth | `GET /api/v1/ingestion/whoami` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Verify application API key |
 | Audit Logs (v1) | `GET /api/v1/audit-logs?action=&page=0&size=50` | `ORGANIZATION_OWNER`, `ADMIN` | Paginated tenant audit trail |
+| Telemetry Metrics (v1) | `POST /api/v1/telemetry/metrics`, `POST /api/v1/telemetry/metrics/batch` | `X-LiveOps-Key` (`ROLE_INGESTION`, rate-limited) | Single & chunked batch metric ingestion (`202` / `207` partial errors) |
+| Telemetry Logs (v1) | `POST /api/v1/telemetry/logs`, `POST /api/v1/telemetry/logs/batch` | `X-LiveOps-Key` (`ROLE_INGESTION`, rate-limited) | Single & chunked batch structured log ingestion (`202` / `207` partial errors) |
+| Telemetry Alerts (v1) | `POST /api/v1/telemetry/alerts` | `X-LiveOps-Key` + optional `Idempotency-Key` | Authenticated idempotent alert ingestion -> incident lifecycle |
+| Alertmanager v4 (v1) | `POST /api/v1/webhooks/alertmanager/{serviceKey}` | `serviceKey` (+ optional `X-LiveOps-Key` check) | Idempotent Alertmanager v4 webhook (`firing`/`resolved`, deduplicates retries) |
+| Alertmanager API (v1) | `POST /api/v1/webhooks/alertmanager` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Key-authenticated Alertmanager v4 ingestion mapped via `labels.service_key`/`service` |
+| Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, alert history, and Z-score baseline anomalies |
 
 ---
 
-## 3. Planned Phase 3–5 Endpoints (`/api/v1/...`)
-* **Telemetry & Alertmanager:** `POST /api/v1/telemetry/metrics`, `POST /api/v1/telemetry/logs`, `GET /api/v1/services/{id}/metrics`, `POST /api/v1/webhooks/alertmanager/{serviceKey}`
-* **Anomaly & Intelligence:** `GET /api/v1/services/{id}/anomalies`, `GET /api/v1/incidents/{id}/intelligence`, `POST /api/v1/incidents/{id}/intelligence/feedback`
+## 3. Planned Phase 4–5 Endpoints (`/api/v1/...`)
+* **ML Intelligence:** `GET /api/v1/incidents/{id}/intelligence`, `POST /api/v1/incidents/{id}/intelligence/feedback`, `/ml/v1/*` service integrations
 * **Remediation Workflow:** `POST /api/v1/incidents/{id}/remediations`, `POST /api/v1/remediations/{id}/approve`, `POST /api/v1/remediations/{id}/execute`
 * **Incident-to-Prevention:** `POST /api/v1/incidents/{id}/scenarios/generate`, `GET/PUT /api/v1/scenarios`, `POST /api/v1/scenarios/{id}/approve`, `POST /api/v1/scenarios/{id}/run`, `GET /api/v1/experiments`
-* **Deployments & Audit:** `POST /api/v1/deployments/evaluate`, `GET /api/v1/deployments`, `GET/POST /api/v1/deployment-policies`, `GET /api/v1/audit-logs`
+* **Deployments:** `POST /api/v1/deployments/evaluate`, `GET /api/v1/deployments`, `GET/POST /api/v1/deployment-policies`

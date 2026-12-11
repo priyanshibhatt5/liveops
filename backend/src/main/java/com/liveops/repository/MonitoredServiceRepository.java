@@ -11,5 +11,7 @@ public interface MonitoredServiceRepository extends JpaRepository<MonitoredServi
     List<MonitoredService> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
     Optional<MonitoredService> findByIdAndTenantId(UUID id, UUID tenantId);
     Optional<MonitoredService> findByServiceKey(String serviceKey);
+    Optional<MonitoredService> findByTenantIdAndApplicationIdAndServiceKey(UUID tenantId, UUID applicationId, String serviceKey);
+    Optional<MonitoredService> findByTenantIdAndApplicationIdAndNameIgnoreCase(UUID tenantId, UUID applicationId, String name);
     List<MonitoredService> findByEnabledTrue();
 }

@@ -22,6 +22,8 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import org.slf4j.MDC;
+import java.time.Instant;
 import java.util.List;
 
 @Configuration
@@ -44,14 +46,17 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex.authenticationEntryPoint((req, res, authEx) -> {
                     res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     res.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    res.getWriter().write("{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Authentication required\"}");
+                    String corrId = MDC.get(CorrelationIdFilter.MDC_KEY);
+                    res.getWriter().write("{\"timestamp\":\"" + Instant.now()
+                            + "\",\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Authentication required\",\"correlationId\":\""
+                            + (corrId != null ? corrId : "") + "\"}");
                 }))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST,
                                 "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
                                 "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"
                         ).permitAll()
-                        .requestMatchers("/api/webhooks/**").permitAll()
+                        .requestMatchers("/api/webhooks/**", "/api/v1/webhooks/alertmanager/*").permitAll()
                         .requestMatchers("/ws/**", "/actuator/health", "/actuator/prometheus", "/h2-console/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .anyRequest().authenticated()

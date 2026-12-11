@@ -10,4 +10,5 @@ public interface IngestionApiKeyRepository extends JpaRepository<IngestionApiKey
     List<IngestionApiKey> findByApplicationIdAndTenantIdOrderByCreatedAtDesc(UUID applicationId, UUID tenantId);
     Optional<IngestionApiKey> findByIdAndApplicationIdAndTenantId(UUID id, UUID applicationId, UUID tenantId);
     Optional<IngestionApiKey> findByKeyHashAndActiveTrue(String keyHash);
+    Optional<IngestionApiKey> findByKeyHash(String keyHash);
 }

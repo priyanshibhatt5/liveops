@@ -193,19 +193,38 @@ public class IncidentService {
 
     @Transactional
     public void resolveHealthRecovery(UUID tenantId, UUID serviceId, String serviceName) {
-        String fingerprint = "health-check:" + serviceId;
-        incidentRepository.findFirstByTenantIdAndFingerprintAndStatusIn(tenantId, fingerprint, ACTIVE_STATUSES)
-                .ifPresent(incident -> {
+        resolveByFingerprint(
+                tenantId,
+                "health-check:" + serviceId,
+                "LiveOps Monitor",
+                "Service '" + serviceName + "' recovered and passed health check"
+        );
+    }
+
+    @Transactional
+    public java.util.Optional<IncidentView> resolveByFingerprint(
+            UUID tenantId,
+            String fingerprint,
+            String actorName,
+            String reason
+    ) {
+        if (fingerprint == null || fingerprint.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return incidentRepository.findFirstByTenantIdAndFingerprintAndStatusIn(tenantId, fingerprint.trim(), ACTIVE_STATUSES)
+                .map(incident -> {
                     Instant now = Instant.now();
                     incident.resolve(now);
                     incidentRepository.save(incident);
+                    String effectiveActor = actorName != null && !actorName.isBlank() ? actorName : "LiveOps Monitor";
+                    String effectiveReason = reason != null && !reason.isBlank() ? reason : "Incident resolved automatically";
                     IncidentEvent event = saveEvent(
                             tenantId,
                             incident.getId(),
                             null,
-                            "LiveOps Monitor",
+                            effectiveActor,
                             IncidentEventType.RESOLVED,
-                            "Service '" + serviceName + "' recovered and passed health check",
+                            effectiveReason,
                             now
                     );
                     outboxService.enqueue(
@@ -214,9 +233,11 @@ public class IncidentService {
                             incident.getId(),
                             "INCIDENT_RESOLVED",
                             INCIDENTS_TOPIC,
-                            "Auto-resolved on recovery: " + serviceName
+                            effectiveReason
                     );
-                    broadcastIncidentUpdate("INCIDENT_RESOLVED", toView(incident), toEventView(event));
+                    IncidentView view = toView(incident);
+                    broadcastIncidentUpdate("INCIDENT_RESOLVED", view, toEventView(event));
+                    return view;
                 });
     }
 
