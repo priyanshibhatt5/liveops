@@ -1,51 +1,43 @@
-# LiveOps — Real-Time Incident Management & Operations Platform
+# LiveOps — AI-Assisted, Closed-Loop Incident Response & Failure-Aware Deployment Intelligence
 
-A multi-tenant, event-driven incident detection, escalation, and real-time operations platform built with **Java 21**, **Spring Boot**, **Apache Kafka**, **Redis**, **PostgreSQL**, **WebSockets (STOMP)**, and **React + TypeScript**.
+LiveOps connects production observability and real-time incident response directly to automated regression verification and failure-aware release decisions.
 
-## Key Implemented Engineering Features
+## Repository Structure
+- `backend/` — Java 21 + Spring Boot modular monolith (REST, JWT/RBAC, STOMP WebSockets, Flyway, Transactional Outbox, Kafka, Redis, Prometheus)
+- `frontend/` — React + TypeScript + Vite operations console
+- `ml-service/` — Python 3.12 + FastAPI + scikit-learn inference & training service *(skeleton ready; Phase 4)*
+- `shopflow/` — Standalone FastAPI e-commerce failure-injection simulator *(skeleton ready; Phase 6)*
+- `infrastructure/` — Local low-RAM scripts, AWS topology docs, plus root `docker-compose.yml`
+- `docs/` — Complete system documentation:
+  - [ARCHITECTURE.md](docs/ARCHITECTURE.md)
+  - [DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md)
+  - [API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md)
+  - [ML_DESIGN.md](docs/ML_DESIGN.md)
+  - [SECURITY.md](docs/SECURITY.md)
+  - [DECISIONS.md](docs/DECISIONS.md)
+  - [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
 
-1. **Multi-Tenant Security & RBAC (`Spring Security`, `JWT`, `STOMP ChannelInterceptor`)**
-   - Organization (`Tenant`) isolation across REST APIs, database queries, and STOMP WebSocket subscriptions.
-   - `ADMIN`, `RESPONDER`, and `VIEWER` roles enforced on mutations.
-2. **Java 21 Virtual-Thread Health Prober & Webhook Ingestion**
-   - Periodic non-blocking HTTP probes using `Executors.newVirtualThreadPerTaskExecutor()` with SSRF protection.
-   - Inbound webhook alert ingestion (`POST /api/webhooks/alerts/{serviceKey}`) with fingerprint-based alert deduplication.
-3. **Transactional Outbox & Apache Kafka Pipeline**
-   - Incident lifecycle & escalation events are written atomically to `outbox_events` in the same database transaction, then relayed with exponential-backoff retries to Apache Kafka (`liveops.incidents`).
-   - Runs cleanly with an in-process Spring event publisher in `dev` mode (no Docker required) and switches to `KafkaTemplate` + `@KafkaListener` when `LIVEOPS_KAFKA_ENABLED=true` (verified via `@EmbeddedKafka`).
-4. **SLA & Auto-Escalation Engine**
-   - Configurable acknowledgement timeouts, resolution SLAs, escalation targets, and outbound webhook alerts.
-   - Background evaluator marks overdue incidents as `ESCALATED` / `SLA_BREACHED`, emits timeline + outbox events, and records notification audit logs.
-5. **Service Dependency Mapping & Blast Radius**
-   - Directed acyclic dependency graph (`service_dependencies`) with cycle detection and BFS downstream impact calculation.
-6. **Analytics, Responder Presence & Prometheus Observability**
-   - Real-time **MTTA**, **MTTR**, **SLA Compliance %**, **Uptime %**, deduplication savings, and outbox delivery stats (`/api/analytics`).
-   - Responder presence heartbeat backed by Redis (`LIVEOPS_REDIS_ENABLED=true`) or in-memory TTL fallback.
-   - Micrometer metrics exposed at `/actuator/prometheus` (`liveops.incidents.created`, `liveops.alerts.deduplicated`, `liveops.outbox.published`, `liveops.sla.breaches`, `liveops.healthcheck.latency`).
+## Quick Start (Lightweight Local Mode — No Docker Required)
 
----
-
-## Quick Start (Zero-Docker Local Dev)
+Designed for machines with ~4 GB RAM (`3.91 GB` total RAM):
 
 ### 1. Backend (`http://localhost:8080`)
 ```powershell
 cd D:\liveops\backend
-.\mvnw.cmd spring-boot:run
+$env:JAVA_TOOL_OPTIONS="-Xms128m -Xmx512m"
+.\mvnw.cmd spring-boot:run -o
 ```
 
-### 2. Frontend (`http://localhost:5173`)
+### 2. Frontend (`http://127.0.0.1:5173`)
 ```powershell
 cd D:\liveops\frontend
 npm install
-npm run dev
+npm run dev -- --host 127.0.0.1
 ```
 
-### Full Stack With Docker Compose (PostgreSQL 16 + Redis + Kafka + Prometheus + Grafana)
+Or launch both via `.\infrastructure\scripts\start-local.ps1`.
+
+### Full Containerized Mode (8+ GB RAM / Docker Hosts & CI)
 ```bash
 docker compose --profile observability up --build
-```
-
-### Load Testing (`k6`)
-```bash
-k6 run -e SERVICE_KEY=svc_your_key loadtest/k6-webhook-burst.js
 ```

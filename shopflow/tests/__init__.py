@@ -1,0 +1,1 @@
+"""ShopFlow test suite package."""
