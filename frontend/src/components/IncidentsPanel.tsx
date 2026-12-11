@@ -6,6 +6,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  FlaskConical,
   GitCommit,
   MessageSquare,
   Play,
@@ -53,6 +54,7 @@ interface IncidentsPanelProps {
   onSendStompChat?: (incidentId: string, message: string, clientMessageId: string) => boolean;
   onSendStompNote?: (incidentId: string, note: string, clientMessageId: string) => boolean;
   onSharedNotesUpdated?: (notes: SharedNotesView) => void;
+  onGenerateRegressionScenario?: (incidentId: string) => Promise<void> | void;
   onRefreshOps: () => void;
 }
 
@@ -114,6 +116,7 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   onSendStompChat,
   onSendStompNote,
   onSharedNotesUpdated,
+  onGenerateRegressionScenario,
   onRefreshOps,
 }) => {
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | 'ALL'>('ALL');
@@ -523,13 +526,24 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
                     </button>
                   )}
                   {selectedIncident.status === 'RESOLVED' && (
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => setShowReopenBox((v) => !v)}
-                    >
-                      <RotateCcw size={13} /> Reopen
-                    </button>
+                    <>
+                      {onGenerateRegressionScenario && selectedIncident.serviceId && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void onGenerateRegressionScenario(selectedIncident.id)}
+                        >
+                          <FlaskConical size={13} /> Generate Regression Scenario
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => setShowReopenBox((v) => !v)}
+                      >
+                        <RotateCcw size={13} /> Reopen
+                      </button>
+                    </>
                   )}
                 </div>
               )}

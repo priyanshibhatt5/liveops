@@ -48,6 +48,8 @@
 | Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/metrics/names`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, metric discovery, alert history, and ML/fallback anomalies |
 | Intelligence (v1) | `GET /api/v1/incidents/{id}/intelligence`, `GET /api/v1/intelligence/models`, `GET /api/v1/intelligence/history` | Authenticated (`tenant_id` isolated) | Retrieve/compute persisted ML/fallback intelligence snapshot, model metadata & history (also mapped at `/api/...`) |
 | Intelligence (v1) | `POST /api/v1/incidents/{id}/intelligence/refresh`, `POST .../feedback`, `POST /api/v1/intelligence/release-risk` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Recompute snapshot, submit similarity feedback, evaluate release risk (`ALLOW`/`WARN`/`BLOCK`, also `/api/v1/deployments/risk-score`) |
+| Regression Prevention (v1) | `GET /api/v1/regression/summary`, `GET /api/v1/regression/scenarios`, `GET .../scenarios/{id}`, `GET /api/v1/regression/executions`, `GET .../executions/{id}` | Authenticated (`tenant_id` isolated) | Suite summary, filterable scenario library / verified suite (`verifiedOnly=true`), immutable version history, live execution status & before/after evidence |
+| Regression Prevention (v1) | `POST /api/v1/regression/incidents/{id}/generate`, `POST /scenarios`, `PUT /scenarios/{id}`, `POST /scenarios/{id}/{approve,archive,clone,execute}`, `POST /executions/{id}/cancel` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Generate from resolved incident, versioned edits, review/approval, scenario cloning, isolated allowlisted fault execution (`202`), timeout/cancel & guaranteed cleanup |
 
 ---
 
@@ -59,6 +61,5 @@ Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped
 
 ---
 
-## 4. Planned Phase 5–6 Endpoints (`/api/v1/...`)
-* **Incident-to-Prevention:** `POST /api/v1/incidents/{id}/scenarios/generate`, `GET/PUT /api/v1/scenarios`, `POST /api/v1/scenarios/{id}/approve`, `POST /api/v1/scenarios/{id}/run`, `GET /api/v1/experiments`
+## 4. Planned Subsequent Endpoints (`/api/v1/...`)
 * **Deployments:** `POST /api/v1/deployments/evaluate`, `GET /api/v1/deployments`, `GET/POST /api/v1/deployment-policies`

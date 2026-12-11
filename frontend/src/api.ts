@@ -14,7 +14,15 @@ import type {
   GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
+  ExperimentExecutionView,
+  ExperimentFailureType,
+  FailureScenarioView,
+  FaultParametersSpec,
   IncidentIntelligenceReportView,
+  RegressionSuiteSummaryView,
+  ResourceLimitsSpec,
+  ScenarioStatus,
+  VerificationCriteriaSpec,
   IncidentSeverity,
   IncidentStatus,
   IncidentView,
@@ -635,6 +643,136 @@ export const api = {
     request<ReleaseRiskResponseView>(
       '/api/v1/intelligence/release-risk',
       { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  getRegressionSummary: (token: string) =>
+    request<RegressionSuiteSummaryView>('/api/v1/regression/summary', {}, token),
+
+  listRegressionScenarios: (
+    token: string,
+    filters?: { verifiedOnly?: boolean; serviceId?: string; failureType?: ExperimentFailureType; status?: ScenarioStatus }
+  ) => {
+    const qs = new URLSearchParams();
+    if (filters?.verifiedOnly) qs.set('verifiedOnly', 'true');
+    if (filters?.serviceId) qs.set('serviceId', filters.serviceId);
+    if (filters?.failureType) qs.set('failureType', filters.failureType);
+    if (filters?.status) qs.set('status', filters.status);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<FailureScenarioView[]>(`/api/v1/regression/scenarios${suffix}`, {}, token);
+  },
+
+  getRegressionScenario: (token: string, scenarioId: string) =>
+    request<FailureScenarioView>(`/api/v1/regression/scenarios/${scenarioId}`, {}, token),
+
+  generateScenarioFromIncident: (
+    token: string,
+    incidentId: string,
+    body?: { targetEnvironment?: string; failureTypeOverride?: ExperimentFailureType | null; customTitle?: string }
+  ) =>
+    request<FailureScenarioView>(
+      `/api/v1/regression/incidents/${incidentId}/generate`,
+      { method: 'POST', body: JSON.stringify(body ?? {}) },
+      token
+    ),
+
+  createRegressionScenario: (
+    token: string,
+    body: {
+      targetServiceId: string;
+      sourceIncidentId?: string | null;
+      title: string;
+      description?: string;
+      failureType: ExperimentFailureType;
+      targetEnvironment: string;
+      faultParameters?: FaultParametersSpec;
+      expectedSystemBehaviour: string;
+      expectedRecoveryBehaviour: string;
+      resourceLimits?: ResourceLimitsSpec;
+      timeoutSeconds: number;
+      cleanupProcedure?: string;
+      verificationCriteria?: VerificationCriteriaSpec;
+    }
+  ) =>
+    request<FailureScenarioView>(
+      '/api/v1/regression/scenarios',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  updateRegressionScenario: (
+    token: string,
+    scenarioId: string,
+    body: {
+      title: string;
+      description?: string;
+      failureType: ExperimentFailureType;
+      targetEnvironment: string;
+      faultParameters: FaultParametersSpec;
+      expectedSystemBehaviour: string;
+      expectedRecoveryBehaviour: string;
+      resourceLimits?: ResourceLimitsSpec;
+      timeoutSeconds: number;
+      cleanupProcedure?: string;
+      verificationCriteria?: VerificationCriteriaSpec;
+      changeSummary?: string;
+    }
+  ) =>
+    request<FailureScenarioView>(
+      `/api/v1/regression/scenarios/${scenarioId}`,
+      { method: 'PUT', body: JSON.stringify(body) },
+      token
+    ),
+
+  approveRegressionScenario: (token: string, scenarioId: string, comment?: string) =>
+    request<FailureScenarioView>(
+      `/api/v1/regression/scenarios/${scenarioId}/approve`,
+      { method: 'POST', body: JSON.stringify({ comment: comment || null }) },
+      token
+    ),
+
+  archiveRegressionScenario: (token: string, scenarioId: string) =>
+    request<FailureScenarioView>(
+      `/api/v1/regression/scenarios/${scenarioId}/archive`,
+      { method: 'POST' },
+      token
+    ),
+
+  cloneRegressionScenario: (
+    token: string,
+    scenarioId: string,
+    body?: { targetServiceId?: string; targetEnvironment?: string; title?: string }
+  ) =>
+    request<FailureScenarioView>(
+      `/api/v1/regression/scenarios/${scenarioId}/clone`,
+      { method: 'POST', body: JSON.stringify(body ?? {}) },
+      token
+    ),
+
+  executeRegressionScenario: (
+    token: string,
+    scenarioId: string,
+    body?: { versionNumber?: number; executionTargetBaseUrl?: string | null }
+  ) =>
+    request<ExperimentExecutionView>(
+      `/api/v1/regression/scenarios/${scenarioId}/execute`,
+      { method: 'POST', body: JSON.stringify(body ?? {}) },
+      token
+    ),
+
+  listRegressionExecutions: (token: string, scenarioId?: string, limit = 25) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (scenarioId) qs.set('scenarioId', scenarioId);
+    return request<ExperimentExecutionView[]>(`/api/v1/regression/executions?${qs.toString()}`, {}, token);
+  },
+
+  getRegressionExecution: (token: string, executionId: string) =>
+    request<ExperimentExecutionView>(`/api/v1/regression/executions/${executionId}`, {}, token),
+
+  cancelRegressionExecution: (token: string, executionId: string) =>
+    request<ExperimentExecutionView>(
+      `/api/v1/regression/executions/${executionId}/cancel`,
+      { method: 'POST' },
       token
     ),
 };

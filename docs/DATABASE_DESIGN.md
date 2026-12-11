@@ -60,6 +60,9 @@ erDiagram
 | `V9` | `incident_similarity_feedback` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id`, `similar_incident_id`, `submitted_by_id -> users(id)` | `UNIQUE (tenant_id, incident_id, similar_incident_id)`, `idx_similarity_feedback_tenant_incident` |
 | `V10` | `incident_events` (idempotent room events) | — | — | Adds `client_message_id`, `metadata_json`, `UNIQUE (tenant_id, incident_id, client_message_id)`, `idx_incident_events_tenant_inc_after` |
 | `V10` | `incident_shared_notes` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id -> incidents(id)`, `updated_by_id -> users(id)` | `UNIQUE (tenant_id, incident_id)`, `@Version` optimistic locking for concurrent shared notes |
+| `V11` | `failure_scenarios` | `id (UUID)` | `tenant_id -> tenants(id)`, `source_incident_id -> incidents(id)`, `target_service_id -> monitored_services(id)`, `cloned_from_scenario_id` | Tracks `CANDIDATE`/`APPROVED`/`VERIFIED`/`ARCHIVED`, `latest_version`, `verified_version`, `reuse_count`, `idx_failure_scenarios_tenant_status`, `idx_failure_scenarios_tenant_service` |
+| `V11` | `failure_scenario_versions` | `id (UUID)` | `tenant_id`, `scenario_id -> failure_scenarios(id)`, `target_service_id` | `UNIQUE (scenario_id, version_number)`, immutable versioned allowlisted fault parameters, preconditions, resource limits, timeout, cleanup procedure & verification criteria |
+| `V11` | `experiment_executions` | `id (UUID)` | `tenant_id`, `scenario_id`, `scenario_version_id`, `target_service_id` | Stores isolated execution status/outcome, `failure_reproduced`, `cleanup_verified`, `recovery_verified`, before/during/after metrics, deltas, criteria eval & step logs |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.
@@ -67,11 +70,9 @@ erDiagram
 
 ---
 
-## 3. Planned Tables (`V10` in Subsequent Phases)
+## 3. Planned Tables (`V12+` in Subsequent Phases)
 
-### `V10` — Closed-Loop Remediation, Regression & Deployment Intelligence
+### `V12+` — Deployment Gate Persistence & Remediation Approvals
 * `remediation_executions (id PK, tenant_id FK, incident_id FK, runbook_id FK, action_key, status, requested_by_id FK, approved_by_id FK, pre_health_snapshot_json, post_health_snapshot_json, verified_healthy BOOLEAN, error_message, requested_at, completed_at)`
-* `failure_scenarios (id PK, tenant_id FK, service_id FK, source_incident_id FK, title, fault_type, parameters_json, expected_assertion, status, verified BOOLEAN, created_by_id FK, approved_by_id FK, created_at, updated_at)`
-* `experiment_runs (id PK, tenant_id FK, scenario_id FK, deployment_id FK, target_url, status, reproduced_failure BOOLEAN, peak_latency_ms, peak_error_rate, evidence_json, started_at, finished_at)`
 * `deployments (id PK, tenant_id FK, application_id FK, service_id FK, version_tag, commit_sha, changed_files_json, risk_score, decision, decision_reasons_json, policy_id FK, created_by_id FK, created_at)`
 * `deployment_policies (id PK, tenant_id FK, name, warn_risk_threshold, block_risk_threshold, require_regression_pass BOOLEAN, enabled BOOLEAN, created_at)`

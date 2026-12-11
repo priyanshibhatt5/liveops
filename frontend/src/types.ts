@@ -8,6 +8,7 @@ export type WorkspaceTab =
   | 'alerts'
   | 'incidents'
   | 'intelligence'
+  | 'regression'
   | 'runbooks'
   | 'analytics'
   | 'team';
@@ -534,5 +535,216 @@ export interface ReleaseRiskResponseView {
   evidence: string[];
   policyViolations: string[];
   modelVersion: string;
+}
+
+export type ExperimentFailureType =
+  | 'SERVICE_LATENCY'
+  | 'HTTP_FAILURE'
+  | 'PAYMENT_TIMEOUT'
+  | 'QUEUE_BACKLOG'
+  | 'DB_POOL_STRESS';
+
+export type ScenarioStatus = 'CANDIDATE' | 'APPROVED' | 'VERIFIED' | 'ARCHIVED';
+export type ExperimentStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'TIMED_OUT' | 'CANCELLED';
+export type ExperimentOutcome =
+  | 'PASSED'
+  | 'FAILED_NOT_REPRODUCED'
+  | 'FAILED_RECOVERY_UNVERIFIED'
+  | 'PRECONDITION_FAILED'
+  | 'TIMED_OUT'
+  | 'CANCELLED'
+  | 'ERROR';
+
+export interface PreconditionsSpec {
+  targetHealthEndpoint: string;
+  maxBaselineErrorRatePct: number;
+  maxBaselineLatencyMs: number;
+  requireHealthyStart: boolean;
+}
+
+export interface FaultParametersSpec {
+  latencyMs: number | null;
+  http500Rate: number | null;
+  paymentTimeout: boolean | null;
+  dbPoolExhaustion: boolean | null;
+  queueBacklog: boolean | null;
+  faultDurationSeconds: number;
+  probeRequests: number;
+  targetComponent: string;
+}
+
+export interface ResourceLimitsSpec {
+  maxConcurrentProbes: number;
+  maxProbeRequests: number;
+  maxLatencyInjectedMs: number;
+  maxFaultRate: number;
+  cpuBudgetPct: number;
+  memoryLimitMb: number;
+}
+
+export interface VerificationCriteriaSpec {
+  requireFailureReproduced: boolean;
+  requireRecoveryVerified: boolean;
+  requireFaultResetVerified: boolean;
+  minErrorRateDeltaPct: number;
+  minLatencyDeltaMs: number;
+  maxPostCleanupErrorRatePct: number;
+  maxPostCleanupLatencyMs: number;
+  recoveryGraceSeconds: number;
+}
+
+export interface SelectedMetricEvidence {
+  metricName: string;
+  peakValue: number;
+  baselineValue: number;
+  unit: string;
+  recordedAt: string;
+}
+
+export interface SelectedEventEvidence {
+  eventId: string;
+  eventType: string;
+  actorName: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface FailureScenarioVersionView {
+  id: string;
+  scenarioId: string;
+  versionNumber: number;
+  title: string;
+  description: string | null;
+  targetServiceId: string;
+  targetEnvironment: string;
+  failureType: ExperimentFailureType;
+  allowlistedAction: string;
+  preconditions: PreconditionsSpec;
+  faultParameters: FaultParametersSpec;
+  expectedSystemBehaviour: string;
+  expectedRecoveryBehaviour: string;
+  resourceLimits: ResourceLimitsSpec;
+  timeoutSeconds: number;
+  cleanupProcedure: string;
+  verificationCriteria: VerificationCriteriaSpec;
+  selectedMetrics: SelectedMetricEvidence[];
+  selectedEvents: SelectedEventEvidence[];
+  historicalIncidentIds: string[];
+  failureSignature: string | null;
+  generationSource: string;
+  changeSummary: string | null;
+  createdById: string | null;
+  createdAt: string;
+}
+
+export interface FailureScenarioView {
+  id: string;
+  tenantId: string;
+  sourceIncidentId: string | null;
+  targetServiceId: string;
+  targetServiceName: string;
+  title: string;
+  failureType: ExperimentFailureType;
+  targetEnvironment: string;
+  status: ScenarioStatus;
+  latestVersion: number;
+  verifiedVersion: number | null;
+  verifiedAt: string | null;
+  lastExecutionId: string | null;
+  lastOutcome: ExperimentOutcome | null;
+  failureSignature: string | null;
+  historicalIncidentIds: string[];
+  clonedFromScenarioId: string | null;
+  reuseCount: number;
+  reviewedById: string | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
+  createdAt: string;
+  updatedAt: string;
+  currentVersion: FailureScenarioVersionView;
+  versions: FailureScenarioVersionView[];
+}
+
+export interface MetricSnapshotView {
+  healthy: boolean;
+  healthHttpStatus: number;
+  errorRatePct: number;
+  avgLatencyMs: number;
+  dbPoolUsagePct: number;
+  queueDepth: number;
+  probeTotal: number;
+  probeFailures: number;
+  activeFaults: string[];
+  serviceMetrics: Record<string, number>;
+  capturedAt: string;
+}
+
+export interface MetricsDeltaView {
+  errorRateDeltaPct: number;
+  latencyDeltaMs: number;
+  dbPoolDeltaPct: number;
+  queueDepthDelta: number;
+  postCleanupErrorRatePct: number;
+  postCleanupLatencyMs: number;
+}
+
+export interface CriteriaEvaluationView {
+  failureReproduced: boolean;
+  cleanupVerified: boolean;
+  recoveryVerified: boolean;
+  passed: boolean;
+  checksPassed: string[];
+  checksFailed: string[];
+  summary: string;
+}
+
+export interface ExecutionLogEntry {
+  timestamp: string;
+  phase: string;
+  level: string;
+  message: string;
+}
+
+export interface ExperimentExecutionView {
+  id: string;
+  tenantId: string;
+  scenarioId: string;
+  scenarioTitle: string;
+  scenarioVersionId: string;
+  versionNumber: number;
+  targetServiceId: string;
+  targetServiceName: string;
+  targetEnvironment: string;
+  targetBaseUrl: string;
+  failureType: ExperimentFailureType;
+  status: ExperimentStatus;
+  outcome: ExperimentOutcome | null;
+  failureReproduced: boolean;
+  recoveryVerified: boolean;
+  cleanupVerified: boolean;
+  startedById: string | null;
+  cancelledById: string | null;
+  startedAt: string;
+  completedAt: string | null;
+  durationMs: number | null;
+  beforeMetrics: MetricSnapshotView | null;
+  duringMetrics: MetricSnapshotView | null;
+  afterMetrics: MetricSnapshotView | null;
+  metricsDelta: MetricsDeltaView | null;
+  criteriaEvaluation: CriteriaEvaluationView | null;
+  executionLogs: ExecutionLogEntry[];
+  evidenceSummary: string | null;
+  errorMessage: string | null;
+}
+
+export interface RegressionSuiteSummaryView {
+  totalScenarios: number;
+  candidateCount: number;
+  approvedCount: number;
+  verifiedCount: number;
+  archivedCount: number;
+  totalExecutions: number;
+  passedExecutions: number;
+  coveredServiceCount: number;
 }
 

@@ -22,6 +22,7 @@ import { ApplicationsPanel } from './components/ApplicationsPanel';
 import { DependencyGraph } from './components/DependencyGraph';
 import { IncidentsPanel } from './components/IncidentsPanel';
 import { IntelligencePanel } from './components/IntelligencePanel';
+import { RegressionPanel } from './components/RegressionPanel';
 import { OverviewBento } from './components/OverviewBento';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -107,6 +108,7 @@ export default function App() {
   const [notificationLogs, setNotificationLogs] = useState<NotificationLogView[]>([]);
 
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
   const [incidentEvents, setIncidentEvents] = useState<IncidentEventView[]>([]);
   const [roomParticipants, setRoomParticipants] = useState<RoomParticipantView[]>([]);
   const [sharedNotes, setSharedNotes] = useState<SharedNotesView | null>(null);
@@ -630,6 +632,13 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`nav-pill-btn ${activeTab === 'regression' ? 'active' : ''}`}
+            onClick={() => setActiveTab('regression')}
+          >
+            Regression
+          </button>
+          <button
+            type="button"
             className={`nav-pill-btn ${activeTab === 'applications' ? 'active' : ''}`}
             onClick={() => setActiveTab('applications')}
           >
@@ -818,6 +827,13 @@ export default function App() {
               }) ?? false
             }
             onSharedNotesUpdated={(notes) => setSharedNotes(notes)}
+            onGenerateRegressionScenario={async (incId) => {
+              const scenario = await api.generateScenarioFromIncident(token, incId, {
+                targetEnvironment: 'STAGING',
+              });
+              setSelectedScenarioId(scenario.id);
+              setActiveTab('regression');
+            }}
             onIncidentUpdated={(updated) => {
               setIncidents((prev) => {
                 const exists = prev.some((i) => i.id === updated.id);
@@ -848,6 +864,17 @@ export default function App() {
             onSelectIncident={(id) => {
               setSelectedIncidentId(id);
             }}
+          />
+        )}
+
+        {activeTab === 'regression' && token && (
+          <RegressionPanel
+            token={token}
+            services={services}
+            incidents={incidents}
+            canMutate={canMutate}
+            preselectedScenarioId={selectedScenarioId}
+            onScenarioConsumed={() => setSelectedScenarioId(null)}
           />
         )}
 
