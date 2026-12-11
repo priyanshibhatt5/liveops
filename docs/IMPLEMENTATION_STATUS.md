@@ -7,23 +7,24 @@
 ---
 
 ## 1. Environment & Resource Snapshot
-* **OS / RAM / Disk:** Windows 10 Pro · `3.91 GB` RAM (`0.59 GB` free) · `C:` `2.32 GB` free · `D:` `94.72 GB` free
+* **OS / RAM / Disk:** Windows 10 Pro · `3.91 GB` RAM · `C:` `5.93 GB` free · `D:` `94.72 GB` free
 * **Verified Tools:** Java `21.0.11 LTS`, Node `v22.23.1`, npm `10.9.8`, Python `3.12.0`, Git `2.54.0`
 * **Docker / psql:** Not installed locally (`docker-compose.yml` & `PostgresTestcontainersTest` maintained for Docker/CI)
 
 ---
 
-## 2. Folder Structure Status
+## 2. Module & Folder Status
 
-| Path | Status | Notes |
+| Path / Module | Status | Notes |
 |---|---|---|
-| `backend/` | **Active & Tested** | Spring Boot `4.2.0`, Flyway `V1`–`V3`, `82` main classes, `7` test classes |
-| `frontend/` | **Active & Built** | React `18` + TypeScript + Vite (`1.PNG` bento UI) |
-| `ml-service/` | **Skeleton Created** | `README.md`, `requirements.txt`, `app/`, `tests/` (implemented in Phase 4) |
-| `shopflow/` | **Skeleton Created** | `README.md`, `requirements.txt`, `app/`, `tests/` (implemented in Phase 6) |
-| `infrastructure/` | **Created** | `local/`, `aws/`, `scripts/start-local.ps1` + root `docker-compose.yml` |
-| `docs/` | **Created** | `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `API_DOCUMENTATION.md`, `ML_DESIGN.md`, `SECURITY.md`, `DECISIONS.md`, `IMPLEMENTATION_STATUS.md` |
-| `monitoring/` & `loadtest/` | **Existing** | Prometheus config, Grafana provisioning + dashboard JSON, `k6` burst script |
+| `backend/modules/shared/` | **Implemented & Tested** | `OpenApiConfig` (`/swagger-ui.html`, `/v3/api-docs`), `CorrelationIdFilter`, `RateLimiter` (`InMemoryRateLimiter` / `RedisRateLimiter`), `RateLimitFilter` |
+| `backend/modules/organizations/` | **Implemented & Tested** | `Team`, `TeamMember`, `TeamService`, `TeamController` (`/api/v1/teams`) |
+| `backend/modules/applications/` | **Implemented & Tested** | `Application`, `IngestionApiKey` (SHA-256 hashed, single-display raw key, rotate, revoke), `ApiKeyAuthenticationFilter` (`X-LiveOps-Key`), `ApplicationController` (`/api/v1/applications`, `/api/v1/ingestion/whoami`) |
+| `backend/modules/audit/` | **Implemented & Tested** | Immutable `AuditLog`, `AuditService`, `AuditController` (`/api/v1/audit-logs`, `ADMIN`-only, correlation IDs) |
+| Existing `backend/{config,domain,repository,security,service,web}` | **Preserved & Active** | Auth/JWT/RBAC + audit hooks, Services (`applicationId` link added), Health Prober, Incidents, Outbox/Kafka, Escalation/SLA, GitHub HMAC, Runbooks, Dependencies, Analytics |
+| `frontend/` | **Active & Built** | React `18` + TypeScript + Vite (`1.PNG` dark bento UI; upgrade to Router/Query/23 views scheduled in Phase 7) |
+| `ml-service/` | **Skeleton Ready** | Planned in Phase 4 |
+| `shopflow/` | **Skeleton Ready** | Planned in Phase 6 |
 
 ---
 
@@ -31,11 +32,10 @@
 
 | Phase | Scope | Status |
 |---|---|---|
-| **Baseline (Pre-Master Prompt)** | Multi-tenant JWT/RBAC, STOMP WebSockets, virtual-thread health prober, webhook dedup, Outbox+Kafka, Escalation/SLA, GitHub HMAC webhook, Runbooks, DAG Blast Radius, Analytics, Bento UI | **Done & Verified** |
-| **Phase 1 (Current — Architecture & Foundation)** | Environment audit, backup branch `backup/pre-modular-refactor`, 7 docs in `docs/`, skeletons for `ml-service/`, `shopflow/`, `infrastructure/`, baseline build verification | **Completed** |
-| **Phase 2** | Modular monolith refactor (`com.liveops.modules.*`), OpenAPI/Swagger, Applications, Teams, Ingestion API keys (`V4`), Audit Logs, Rate Limiting | **Next** |
-| **Phase 3** | Telemetry & log ingestion, Alertmanager webhook, Anomaly storage (`V5`) | Pending |
-| **Phase 4** | Python FastAPI ML Service (`ml-service/`): 8 endpoints, fault-injection training, `pytest` | Pending |
+| **Phase 1** | Environment audit, backup branch `backup/pre-modular-refactor`, 7 docs in `docs/`, skeletons for `ml-service/`, `shopflow/`, `infrastructure/` | **Done & Verified** |
+| **Phase 2 (Current)** | OpenAPI/Swagger, Correlation IDs, Rate Limiting (`InMemory`/`Redis`), `V4` migration, Teams, Applications, SHA-256 API Keys (+ rotation & revocation), Audit Logs, `PostgresTestcontainersTest` updated for `V1`–`V4` | **Done & Verified** |
+| **Phase 3** | Telemetry & log ingestion (`V5`), Alertmanager webhook adapter, Anomaly detection persistence & fallback | **Next** |
+| **Phase 4** | Python FastAPI ML Service (`ml-service/`): 8 `/ml/v1/*` capabilities, fault-injection dataset, `pytest` | Pending |
 | **Phase 5** | Closed-loop Remediation approvals + verification, Incident-to-Regression Engine, Failure-Aware Deployment Gate (`V6`) | Pending |
 | **Phase 6** | ShopFlow standalone FastAPI simulator (`shopflow/`) + live telemetry/fault integration | Pending |
 | **Phase 7** | Frontend stack upgrade (`react-router-dom`, `tanstack-query`, `recharts`, `tailwindcss`, 23 pages) + RTL + Playwright E2E | Pending |
@@ -44,9 +44,7 @@
 
 ## 4. Latest Verified Build & Test Results
 
-* **Python Skeleton Syntax (`python -m compileall -q ml-service shopflow`):** Passed (exit code `0`).
-* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 7.47s`, `dist/` generated).
-* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 8, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`).
-  * Passed: `LiveopsBackendApplicationTests`, `LiveopsIntegrationTest`, `StompJwtChannelInterceptorTest`, `OutboxAndSlaTest`, `KafkaOutboxIntegrationTest` (`@EmbeddedKafka`), `GitHubRunbookAndNotificationsTest`.
-  * Skipped locally (`disabledWithoutDocker = true`): `PostgresTestcontainersTest` (requires Docker; runs on GitHub Actions CI).
-
+* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 11.24s`).
+* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 11, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `03:06 min`).
+  * Passed (`10` tests): `GitHubRunbookAndNotificationsTest` (`1`), `KafkaOutboxIntegrationTest` (`1`), `LiveopsBackendApplicationTests` (`1`), `LiveopsIntegrationTest` (`1`), `OutboxAndSlaTest` (`1`), `Phase2ModulesIntegrationTest` (`1`), `RateLimiterTest` (`2`), `StompJwtChannelInterceptorTest` (`2`).
+  * Skipped locally (`1` test): `PostgresTestcontainersTest` (`disabledWithoutDocker = true` because Docker is not installed locally; runs on GitHub Actions `ubuntu-latest` CI).

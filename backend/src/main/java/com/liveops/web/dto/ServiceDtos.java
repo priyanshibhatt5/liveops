@@ -18,7 +18,8 @@ public final class ServiceDtos {
             @Min(5) @Max(3600) Integer checkIntervalSeconds,
             @Min(1) @Max(20) Integer failureThreshold,
             @Size(max = 160) String githubRepo,
-            @Size(max = 160) String githubWebhookSecret
+            @Size(max = 160) String githubWebhookSecret,
+            UUID applicationId
     ) {
         public CreateServiceRequest(
                 String name,
@@ -26,7 +27,18 @@ public final class ServiceDtos {
                 Integer checkIntervalSeconds,
                 Integer failureThreshold
         ) {
-            this(name, healthUrl, checkIntervalSeconds, failureThreshold, null, null);
+            this(name, healthUrl, checkIntervalSeconds, failureThreshold, null, null, null);
+        }
+
+        public CreateServiceRequest(
+                String name,
+                String healthUrl,
+                Integer checkIntervalSeconds,
+                Integer failureThreshold,
+                String githubRepo,
+                String githubWebhookSecret
+        ) {
+            this(name, healthUrl, checkIntervalSeconds, failureThreshold, githubRepo, githubWebhookSecret, null);
         }
     }
 
@@ -46,6 +58,7 @@ public final class ServiceDtos {
             String lastError,
             boolean enabled,
             String githubRepo,
+            UUID applicationId,
             Instant createdAt
     ) {}
 

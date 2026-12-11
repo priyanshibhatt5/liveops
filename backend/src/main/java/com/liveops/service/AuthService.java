@@ -3,6 +3,7 @@ package com.liveops.service;
 import com.liveops.domain.Role;
 import com.liveops.domain.Tenant;
 import com.liveops.domain.User;
+import com.liveops.modules.audit.AuditService;
 import com.liveops.repository.TenantRepository;
 import com.liveops.repository.UserRepository;
 import com.liveops.security.JwtService;
@@ -24,17 +25,20 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AuditService auditService;
 
     public AuthService(
             TenantRepository tenantRepository,
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService
+            JwtService jwtService,
+            AuditService auditService
     ) {
         this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -65,6 +69,15 @@ public class AuthService {
                 now
         );
         userRepository.save(admin);
+        auditService.record(
+                tenant.getId(),
+                admin.getId(),
+                admin.getEmail(),
+                "ORG_REGISTERED",
+                "TENANT",
+                tenant.getId().toString(),
+                "Registered organization '" + tenant.getName() + "'"
+        );
 
         return buildAuthResponse(admin, tenant);
     }
@@ -81,6 +94,15 @@ public class AuthService {
         Tenant tenant = tenantRepository.findById(user.getTenantId())
                 .orElseThrow(() -> new NotFoundException("Tenant not found"));
 
+        auditService.record(
+                tenant.getId(),
+                user.getId(),
+                user.getEmail(),
+                "USER_LOGIN",
+                "USER",
+                user.getId().toString(),
+                "User authenticated"
+        );
         return buildAuthResponse(user, tenant);
     }
 
@@ -114,6 +136,15 @@ public class AuthService {
                 Instant.now()
         );
         userRepository.save(user);
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "MEMBER_CREATED",
+                "USER",
+                user.getId().toString(),
+                "Created member " + user.getEmail() + " with role " + role
+        );
         return toUserView(user, tenant);
     }
 

@@ -29,13 +29,16 @@
 | Runbooks | `GET /api/runbooks`, `POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/runbooks/{id}/execute` | `ADMIN`, `RESPONDER` | Runbook management & run |
 | Operations | `GET /api/analytics`, `GET /api/outbox`, `GET /api/notifications`, `POST /api/presence/heartbeat`, `GET /api/presence` | Authenticated | Metrics, outbox, presence |
 | Policies/Alerts | `POST /api/escalation-policies`, `POST /api/notification-channels` (+ `GET`, `PATCH toggle`) | `ADMIN` | Escalation & notification rules |
-| Observability | `GET /actuator/health`, `GET /actuator/prometheus` | Public | Health & Prometheus scrape |
+| Observability | `GET /actuator/health`, `GET /actuator/prometheus`, `GET /v3/api-docs`, `GET /swagger-ui.html` | Public | Health, Prometheus, OpenAPI |
+| Teams (v1) | `GET/POST /api/v1/teams`, `GET/POST /api/v1/teams/{id}/members`, `DELETE /api/v1/teams/{id}/members/{userId}` | Authenticated / `ADMIN` | Team & membership management |
+| Apps & Keys (v1) | `GET/POST /api/v1/applications`, `GET /api/v1/applications/{id}` | Authenticated / `ADMIN`, `RESPONDER` | Application registration |
+| API Keys (v1) | `GET/POST /api/v1/applications/{id}/api-keys`, `POST .../rotate`, `DELETE .../{keyId}` | Authenticated / `ADMIN` | SHA-256 key issue, rotate, revoke |
+| Ingestion Auth | `GET /api/v1/ingestion/whoami` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Verify application API key |
+| Audit Logs (v1) | `GET /api/v1/audit-logs?action=&page=0&size=50` | `ADMIN` | Paginated tenant audit trail |
 
 ---
 
-## 3. Planned Phase 2–5 Endpoints (`/api/v1/...`)
-
-* **Applications & Keys:** `/api/v1/applications`, `/api/v1/applications/{id}/api-keys`, `/api/v1/applications/{id}/api-keys/{keyId}/rotate`
+## 3. Planned Phase 3–5 Endpoints (`/api/v1/...`)
 * **Telemetry & Alertmanager:** `POST /api/v1/telemetry/metrics`, `POST /api/v1/telemetry/logs`, `GET /api/v1/services/{id}/metrics`, `POST /api/v1/webhooks/alertmanager/{serviceKey}`
 * **Anomaly & Intelligence:** `GET /api/v1/services/{id}/anomalies`, `GET /api/v1/incidents/{id}/intelligence`, `POST /api/v1/incidents/{id}/intelligence/feedback`
 * **Remediation Workflow:** `POST /api/v1/incidents/{id}/remediations`, `POST /api/v1/remediations/{id}/approve`, `POST /api/v1/remediations/{id}/execute`

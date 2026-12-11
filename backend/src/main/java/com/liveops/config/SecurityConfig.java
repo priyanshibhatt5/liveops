@@ -1,5 +1,8 @@
 package com.liveops.config;
 
+import com.liveops.modules.applications.ApiKeyAuthenticationFilter;
+import com.liveops.modules.shared.CorrelationIdFilter;
+import com.liveops.modules.shared.RateLimitFilter;
 import com.liveops.security.JwtAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,7 +29,10 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtAuthenticationFilter jwtFilter
+            CorrelationIdFilter correlationIdFilter,
+            RateLimitFilter rateLimitFilter,
+            JwtAuthenticationFilter jwtFilter,
+            ApiKeyAuthenticationFilter apiKeyFilter
     ) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -37,9 +43,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/api/webhooks/**").permitAll()
                         .requestMatchers("/ws/**", "/actuator/health", "/actuator/prometheus", "/h2-console/**").permitAll()
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(apiKeyFilter, JwtAuthenticationFilter.class)
+                .addFilterBefore(rateLimitFilter, JwtAuthenticationFilter.class)
+                .addFilterBefore(correlationIdFilter, RateLimitFilter.class)
                 .build();
     }
 

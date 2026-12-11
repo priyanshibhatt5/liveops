@@ -1,8 +1,10 @@
 package com.liveops.web;
 
+import com.liveops.modules.shared.CorrelationIdFilter;
 import com.liveops.service.BadRequestException;
 import com.liveops.service.ConflictException;
 import com.liveops.service.NotFoundException;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -46,11 +48,13 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
+        String corrId = MDC.get(CorrelationIdFilter.MDC_KEY);
         return ResponseEntity.status(status).body(Map.of(
                 "timestamp", Instant.now().toString(),
                 "status", status.value(),
                 "error", status.getReasonPhrase(),
-                "message", message != null ? message : status.getReasonPhrase()
+                "message", message != null ? message : status.getReasonPhrase(),
+                "correlationId", corrId != null ? corrId : ""
         ));
     }
 }

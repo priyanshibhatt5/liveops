@@ -45,3 +45,6 @@ liveops:
   outbox-relay-enabled: ${LIVEOPS_OUTBOX_RELAY_ENABLED:true}
   sla-scheduler-enabled: ${LIVEOPS_SLA_SCHEDULER_ENABLED:true}
   cors-allowed-origins: ${LIVEOPS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  rate-limit:
+    enabled: ${LIVEOPS_RATE_LIMIT_ENABLED:true}
+    requests-per-minute: ${LIVEOPS_RATE_LIMIT_RPM:240}

@@ -2,6 +2,7 @@ package com.liveops.service;
 
 import com.liveops.config.AppProperties;
 import com.liveops.domain.*;
+import com.liveops.modules.applications.ApplicationRepository;
 import com.liveops.repository.HealthCheckLogRepository;
 import com.liveops.repository.MonitoredServiceRepository;
 import com.liveops.web.dto.ServiceDtos.*;
@@ -24,6 +25,7 @@ public class MonitoredServiceService {
 
     private final MonitoredServiceRepository serviceRepository;
     private final HealthCheckLogRepository logRepository;
+    private final ApplicationRepository applicationRepository;
     private final IncidentService incidentService;
     private final RealtimeBroadcaster broadcaster;
     private final UrlSecurityValidator urlValidator;
@@ -33,6 +35,7 @@ public class MonitoredServiceService {
     public MonitoredServiceService(
             MonitoredServiceRepository serviceRepository,
             HealthCheckLogRepository logRepository,
+            ApplicationRepository applicationRepository,
             IncidentService incidentService,
             RealtimeBroadcaster broadcaster,
             UrlSecurityValidator urlValidator,
@@ -40,6 +43,7 @@ public class MonitoredServiceService {
     ) {
         this.serviceRepository = serviceRepository;
         this.logRepository = logRepository;
+        this.applicationRepository = applicationRepository;
         this.incidentService = incidentService;
         this.broadcaster = broadcaster;
         this.urlValidator = urlValidator;
@@ -75,6 +79,11 @@ public class MonitoredServiceService {
         }
         if (request.githubWebhookSecret() != null && !request.githubWebhookSecret().isBlank()) {
             service.setGithubWebhookSecret(request.githubWebhookSecret().trim());
+        }
+        if (request.applicationId() != null) {
+            applicationRepository.findByIdAndTenantId(request.applicationId(), tenantId)
+                    .orElseThrow(() -> new NotFoundException("Application not found in organization"));
+            service.setApplicationId(request.applicationId());
         }
         serviceRepository.save(service);
         ServiceView view = toView(service);
@@ -204,6 +213,7 @@ public class MonitoredServiceService {
                 service.getLastError(),
                 service.isEnabled(),
                 service.getGithubRepo(),
+                service.getApplicationId(),
                 service.getCreatedAt()
         );
     }
