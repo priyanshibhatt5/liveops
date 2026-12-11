@@ -2,18 +2,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
-  BellRing,
   BookOpen,
-  CheckCircle2,
   GitBranch,
-  GitCommit,
   LogOut,
-  MessageSquare,
-  Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
-  Send,
   Shield,
   Trash2,
   Users,
@@ -22,9 +17,10 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { createLiveOpsStompClient } from './ws';
+import { AlertsPanel } from './components/AlertsPanel';
 import { ApplicationsPanel } from './components/ApplicationsPanel';
 import { DependencyGraph } from './components/DependencyGraph';
-import { IncidentReplay } from './components/IncidentReplay';
+import { IncidentsPanel } from './components/IncidentsPanel';
 import { OverviewBento } from './components/OverviewBento';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -35,11 +31,11 @@ import type {
   ApplicationView,
   AuthResponse,
   BlastRadiusView,
+  DeadLetterEventView,
   EscalationPolicyView,
   GitHubActivityView,
   IncidentEventView,
   IncidentSeverity,
-  IncidentStatus,
   IncidentView,
   NotificationChannelView,
   NotificationLogView,
@@ -99,6 +95,7 @@ export default function App() {
   const [analytics, setAnalytics] = useState<AnalyticsView | null>(null);
   const [policies, setPolicies] = useState<EscalationPolicyView[]>([]);
   const [outboxEvents, setOutboxEvents] = useState<OutboxEventView[]>([]);
+  const [deadLetters, setDeadLetters] = useState<DeadLetterEventView[]>([]);
   const [dependencies, setDependencies] = useState<ServiceDependencyView[]>([]);
   const [blastRadius, setBlastRadius] = useState<BlastRadiusView | null>(null);
   const [githubActivities, setGithubActivities] = useState<GitHubActivityView[]>([]);
@@ -106,11 +103,8 @@ export default function App() {
   const [channels, setChannels] = useState<NotificationChannelView[]>([]);
   const [notificationLogs, setNotificationLogs] = useState<NotificationLogView[]>([]);
 
-  const [statusFilter, setStatusFilter] = useState<IncidentStatus | 'ALL'>('ALL');
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [incidentEvents, setIncidentEvents] = useState<IncidentEventView[]>([]);
-  const [replayVisibleCount, setReplayVisibleCount] = useState<number | null>(null);
-  const [chatText, setChatText] = useState('');
 
   // Team member & org team creation
   const [teams, setTeams] = useState<TeamView[]>([]);
@@ -121,13 +115,6 @@ export default function App() {
   const [memberEmail, setMemberEmail] = useState('');
   const [memberPassword, setMemberPassword] = useState('Password123!');
   const [memberRole, setMemberRole] = useState<Role>('ENGINEER');
-
-  // Manual incident creation
-  const [showIncidentForm, setShowIncidentForm] = useState(false);
-  const [incTitle, setIncTitle] = useState('');
-  const [incDesc, setIncDesc] = useState('');
-  const [incSeverity, setIncSeverity] = useState<IncidentSeverity>('HIGH');
-  const [incServiceId, setIncServiceId] = useState<string>('');
 
   // Policy & Dependency forms
   const [policyName, setPolicyName] = useState('Default P1 Escalation');
@@ -170,6 +157,7 @@ export default function App() {
         nLogs,
         orgTeams,
         apps,
+        dlq,
       ] = await Promise.all([
         api.me(jwt),
         api.listServices(jwt),
@@ -186,6 +174,7 @@ export default function App() {
         api.listNotifications(jwt),
         api.listTeams(jwt),
         api.listApplications(jwt),
+        api.listDeadLetters(jwt),
       ]);
       setUser(me);
       setServices(svcs);
@@ -195,6 +184,7 @@ export default function App() {
       setPolicies(pols);
       setDependencies(deps);
       setOutboxEvents(outbox);
+      setDeadLetters(dlq);
       setOnlineResponders(online);
       setGithubActivities(gh);
       setRunbooks(rbs);
@@ -229,15 +219,17 @@ export default function App() {
 
   const refreshOpsPanels = useCallback(async (jwt: string) => {
     try {
-      const [stats, outbox, online, nLogs, gh] = await Promise.all([
+      const [stats, outbox, online, nLogs, gh, dlq] = await Promise.all([
         api.analytics(jwt),
         api.listOutbox(jwt),
         api.listOnline(jwt),
         api.listNotifications(jwt),
         api.listGithubActivities(jwt),
+        api.listDeadLetters(jwt),
       ]);
       setAnalytics(stats);
       setOutboxEvents(outbox);
+      setDeadLetters(dlq);
       setOnlineResponders(online);
       setNotificationLogs(nLogs);
       setGithubActivities(gh);
@@ -346,27 +338,6 @@ export default function App() {
     setSelectedIncidentId(null);
   };
 
-  const handleCreateIncident = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    setError(null);
-    try {
-      const created = await api.createIncident(token, {
-        serviceId: incServiceId || null,
-        title: incTitle,
-        description: incDesc || undefined,
-        severity: incSeverity,
-      });
-      setSelectedIncidentId(created.id);
-      setIncTitle('');
-      setIncDesc('');
-      setShowIncidentForm(false);
-      void refreshOpsPanels(token);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create incident');
-    }
-  };
-
   const handleSimulateWebhook = async (service: ServiceView) => {
     setError(null);
     try {
@@ -396,21 +367,6 @@ export default function App() {
       setGithubActivities((prev) => [...created, ...prev]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'GitHub simulation failed');
-    }
-  };
-
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token || !selectedIncidentId || !chatText.trim()) return;
-    setError(null);
-    try {
-      const msg = await api.sendIncidentChat(token, selectedIncidentId, chatText.trim());
-      setChatText('');
-      setIncidentEvents((prev) =>
-        prev.some((ev) => ev.id === msg.id) ? prev : [...prev, msg]
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send message');
     }
   };
 
@@ -505,48 +461,11 @@ export default function App() {
     }
   };
 
-  const filteredIncidents = useMemo(
-    () =>
-      incidents.filter((i) => {
-        const statusOk = statusFilter === 'ALL' || i.status === statusFilter;
-        const q = searchQuery.trim().toLowerCase();
-        const queryOk =
-          !q ||
-          i.title.toLowerCase().includes(q) ||
-          (i.serviceName?.toLowerCase().includes(q) ?? false);
-        return statusOk && queryOk;
-      }),
-    [incidents, statusFilter, searchQuery]
-  );
-
-  const selectedIncident = useMemo(
-    () => incidents.find((i) => i.id === selectedIncidentId) ?? null,
-    [incidents, selectedIncidentId]
-  );
-
-  const visibleEvents = useMemo(
-    () =>
-      replayVisibleCount === null
-        ? incidentEvents
-        : incidentEvents.slice(0, replayVisibleCount),
-    [incidentEvents, replayVisibleCount]
-  );
-
-  const selectedIncidentCommits = useMemo(() => {
-    if (!selectedIncident?.serviceId) return [];
-    return githubActivities.filter((a) => a.serviceId === selectedIncident.serviceId);
-  }, [githubActivities, selectedIncident]);
-
-  const selectedIncidentRunbooks = useMemo(() => {
-    if (!selectedIncident) return [];
-    return runbooks.filter(
-      (r) => r.serviceId === null || r.serviceId === selectedIncident.serviceId
-    );
-  }, [runbooks, selectedIncident]);
-
   const kpis = useMemo(() => {
     const open = incidents.filter((i) => i.status === 'OPEN').length;
-    const acked = incidents.filter((i) => i.status === 'ACKNOWLEDGED').length;
+    const acked = incidents.filter(
+      (i) => i.status === 'ACKNOWLEDGED' || i.status === 'INVESTIGATING'
+    ).length;
     const criticalActive = incidents.filter(
       (i) => i.status !== 'RESOLVED' && i.severity === 'CRITICAL'
     ).length;
@@ -601,6 +520,13 @@ export default function App() {
             onClick={() => setActiveTab('overview')}
           >
             Overview
+          </button>
+          <button
+            type="button"
+            className={`nav-pill-btn ${activeTab === 'alerts' ? 'active' : ''}`}
+            onClick={() => setActiveTab('alerts')}
+          >
+            Alerts
           </button>
           <button
             type="button"
@@ -760,312 +686,47 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'incidents' && (
-          <section className="workspace-grid">
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <BellRing size={17} /> Incident Queue
-                </h2>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <select
-                    className="select"
-                    style={{ width: 'auto', padding: '5px 10px' }}
-                    value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as IncidentStatus | 'ALL')
-                    }
-                  >
-                    <option value="ALL">All Statuses</option>
-                    <option value="OPEN">Open</option>
-                    <option value="ACKNOWLEDGED">Acknowledged</option>
-                    <option value="RESOLVED">Resolved</option>
-                  </select>
-                  {canMutate && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => setShowIncidentForm((v) => !v)}
-                    >
-                      <Plus size={14} /> Declare Incident
-                    </button>
-                  )}
-                </div>
-              </div>
+        {activeTab === 'alerts' && token && (
+          <AlertsPanel
+            token={token}
+            services={services}
+            onOpenIncident={(incId) => {
+              setSelectedIncidentId(incId);
+              setActiveTab('incidents');
+            }}
+          />
+        )}
 
-              {showIncidentForm && (
-                <form className="inline-form" onSubmit={handleCreateIncident}>
-                  <input
-                    className="input"
-                    placeholder="Incident title"
-                    required
-                    value={incTitle}
-                    onChange={(e) => setIncTitle(e.target.value)}
-                  />
-                  <select
-                    className="select"
-                    value={incSeverity}
-                    onChange={(e) =>
-                      setIncSeverity(e.target.value as IncidentSeverity)
-                    }
-                  >
-                    <option value="CRITICAL">CRITICAL</option>
-                    <option value="HIGH">HIGH</option>
-                    <option value="MEDIUM">MEDIUM</option>
-                    <option value="LOW">LOW</option>
-                  </select>
-                  <select
-                    className="select"
-                    value={incServiceId}
-                    onChange={(e) => setIncServiceId(e.target.value)}
-                  >
-                    <option value="">No linked service</option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input"
-                    placeholder="Short description"
-                    value={incDesc}
-                    onChange={(e) => setIncDesc(e.target.value)}
-                  />
-                  <button className="btn btn-sm" type="submit">
-                    Create
-                  </button>
-                </form>
-              )}
-
-              <div className="list">
-                {filteredIncidents.length === 0 ? (
-                  <div className="muted">
-                    No incidents yet. Register a service and probe it or trigger a webhook alert.
-                  </div>
-                ) : (
-                  filteredIncidents.map((inc) => (
-                    <div
-                      key={inc.id}
-                      className={`item-card ${
-                        selectedIncidentId === inc.id ? 'selected' : ''
-                      }`}
-                      onClick={() => setSelectedIncidentId(inc.id)}
-                    >
-                      <div className="row-between" style={{ marginBottom: 6 }}>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                          <span className={`badge sev-${inc.severity}`}>{inc.severity}</span>
-                          <span className={`badge stat-${inc.status}`}>{inc.status}</span>
-                          {inc.escalated && (
-                            <span className="badge sev-HIGH">ESCALATED</span>
-                          )}
-                          {inc.slaBreached && (
-                            <span className="badge sev-CRITICAL">SLA BREACHED</span>
-                          )}
-                          {inc.alertCount > 1 && (
-                            <span className="pill">{inc.alertCount} correlated alerts</span>
-                          )}
-                        </div>
-                        <span className="muted">{formatTime(inc.updatedAt)}</span>
-                      </div>
-                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{inc.title}</div>
-                      <div className="muted">
-                        {inc.serviceName ? `Service: ${inc.serviceName} · ` : ''}
-                        Source: {inc.source}
-                        {inc.assignedToName ? ` · Assigned: ${inc.assignedToName}` : ''}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="card">
-              {!selectedIncident ? (
-                <div className="muted">Select an incident to view timeline & war-room chat.</div>
-              ) : (
-                <>
-                  <div className="card-header">
-                    <div>
-                      <div style={{ display: 'flex', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-                        <span className={`badge sev-${selectedIncident.severity}`}>
-                          {selectedIncident.severity}
-                        </span>
-                        <span className={`badge stat-${selectedIncident.status}`}>
-                          {selectedIncident.status}
-                        </span>
-                        <span className="pill">Alerts: {selectedIncident.alertCount}</span>
-                        <span className="pill">
-                          ACK due: {formatTime(selectedIncident.ackDueAt)}
-                        </span>
-                        <span className="pill">
-                          SLA due: {formatTime(selectedIncident.resolveDueAt)}
-                        </span>
-                      </div>
-                      <h2 className="card-title">{selectedIncident.title}</h2>
-                    </div>
-
-                    {canMutate && (
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {selectedIncident.status === 'OPEN' && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() =>
-                              token && api.acknowledgeIncident(token, selectedIncident.id)
-                            }
-                          >
-                            Acknowledge
-                          </button>
-                        )}
-                        {selectedIncident.status !== 'RESOLVED' && (
-                          <button
-                            type="button"
-                            className="btn btn-success btn-sm"
-                            onClick={() =>
-                              token && api.resolveIncident(token, selectedIncident.id)
-                            }
-                          >
-                            <CheckCircle2 size={14} /> Resolve
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {selectedIncident.description && (
-                    <p className="muted" style={{ marginTop: 0 }}>
-                      {selectedIncident.description}
-                    </p>
-                  )}
-
-                  {canMutate && (
-                    <div className="row-between" style={{ marginBottom: 12 }}>
-                      <span className="muted">Assignee</span>
-                      <select
-                        className="select"
-                        style={{ maxWidth: 260 }}
-                        value={selectedIncident.assignedToId ?? ''}
-                        onChange={(e) => {
-                          if (token && e.target.value) {
-                            void api.assignIncident(
-                              token,
-                              selectedIncident.id,
-                              e.target.value
-                            );
-                          }
-                        }}
-                      >
-                        <option value="">Unassigned</option>
-                        {members.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.fullName} ({m.role})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {selectedIncidentCommits.length > 0 && (
-                    <div style={{ marginBottom: 12 }}>
-                      <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>
-                        <GitCommit size={13} style={{ verticalAlign: 'text-bottom' }} /> Recent GitHub Activity ({selectedIncident.serviceName})
-                      </div>
-                      <div className="list">
-                        {selectedIncidentCommits.slice(0, 3).map((gh) => (
-                          <div key={gh.id} className="event-row row-between">
-                            <span>
-                              <span className="badge health-UNKNOWN">{gh.refOrSha ?? gh.eventType}</span>{' '}
-                              <span style={{ fontSize: '0.85rem' }}>{gh.title}</span>
-                            </span>
-                            <span className="muted">{gh.actor} · {formatTime(gh.occurredAt)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedIncidentRunbooks.length > 0 && (
-                    <div style={{ marginBottom: 12 }}>
-                      <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>
-                        <BookOpen size={13} style={{ verticalAlign: 'text-bottom' }} /> Applicable Runbooks
-                      </div>
-                      <div className="list">
-                        {selectedIncidentRunbooks.slice(0, 2).map((rb) => (
-                          <div key={rb.id} className="event-row row-between">
-                            <div>
-                              <strong style={{ fontSize: '0.86rem' }}>{rb.title}</strong>
-                              <div className="muted" style={{ whiteSpace: 'pre-line' }}>
-                                {rb.markdownSteps}
-                              </div>
-                            </div>
-                            {canMutate && (
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                onClick={() =>
-                                  token && api.executeRunbook(token, rb.id, selectedIncident.id)
-                                }
-                              >
-                                <Play size={12} /> {rb.actionLabel || 'Run Runbook'}
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <h3 style={{ fontSize: '0.9rem', marginBottom: 8 }}>
-                    <MessageSquare size={15} style={{ verticalAlign: 'text-bottom' }} />{' '}
-                    Live Timeline & Responder Chat
-                  </h3>
-
-                  <IncidentReplay
-                    events={incidentEvents}
-                    onVisibleCountChange={setReplayVisibleCount}
-                  />
-
-                  <div className="timeline">
-                    {visibleEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className={`event-row ${
-                          ev.eventType === 'CHAT_MESSAGE' ? 'chat' : ''
-                        }`}
-                      >
-                        <div className="row-between" style={{ marginBottom: 4 }}>
-                          <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>
-                            {ev.actorName}{' '}
-                            <span className="muted">· {ev.eventType}</span>
-                          </span>
-                          <span className="muted">{formatTime(ev.createdAt)}</span>
-                        </div>
-                        <div style={{ fontSize: '0.9rem' }}>{ev.message}</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {canMutate && (
-                    <form
-                      onSubmit={handleSendChat}
-                      style={{ display: 'flex', gap: 8, marginTop: 12 }}
-                    >
-                      <input
-                        className="input"
-                        placeholder="Send live update to war room..."
-                        value={chatText}
-                        onChange={(e) => setChatText(e.target.value)}
-                      />
-                      <button className="btn" type="submit">
-                        <Send size={14} /> Send
-                      </button>
-                    </form>
-                  )}
-                </>
-              )}
-            </div>
-          </section>
+        {activeTab === 'incidents' && token && (
+          <IncidentsPanel
+            token={token}
+            incidents={incidents}
+            services={services}
+            members={members}
+            runbooks={runbooks}
+            githubActivities={githubActivities}
+            selectedIncidentId={selectedIncidentId}
+            incidentEvents={incidentEvents}
+            canMutate={canMutate}
+            onSelectIncident={(id) => setSelectedIncidentId(id)}
+            onIncidentUpdated={(updated) => {
+              setIncidents((prev) => {
+                const exists = prev.some((i) => i.id === updated.id);
+                const next = exists
+                  ? prev.map((i) => (i.id === updated.id ? updated : i))
+                  : [updated, ...prev];
+                return [...next].sort(
+                  (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+                );
+              });
+            }}
+            onEventAppended={(ev) =>
+              setIncidentEvents((prev) =>
+                prev.some((item) => item.id === ev.id) ? prev : [...prev, ev]
+              )
+            }
+            onRefreshOps={() => void refreshOpsPanels(token)}
+          />
         )}
 
         {activeTab === 'applications' && token && (
@@ -1576,6 +1237,49 @@ export default function App() {
                       <span className="muted mono">
                         retries={ev.retryCount} · {formatTime(ev.publishedAt ?? ev.createdAt)}
                       </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <RotateCcw size={17} /> Dead-Letter Event Queue ({deadLetters.length})
+                </h2>
+              </div>
+              <div className="list">
+                {deadLetters.length === 0 ? (
+                  <div className="muted">No dead-lettered events. All outbox relays succeeded or remain healthy.</div>
+                ) : (
+                  deadLetters.map((d) => (
+                    <div key={d.id} className="event-row row-between">
+                      <div>
+                        <span className={`badge ${d.replayedAt ? 'health-HEALTHY' : 'health-DOWN'}`}>
+                          {d.replayedAt ? 'REPLAYED' : 'DEAD_LETTER'}
+                        </span>{' '}
+                        <strong>{d.eventType}</strong>{' '}
+                        <span className="muted mono">
+                          topic={d.topic} · retries={d.retryCount}
+                        </span>
+                        {d.failureReason && <div className="muted">{d.failureReason}</div>}
+                      </div>
+                      {canAdmin && !d.replayedAt && token && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            const updated = await api.replayDeadLetter(token, d.id);
+                            setDeadLetters((prev) =>
+                              prev.map((item) => (item.id === updated.id ? updated : item))
+                            );
+                            void refreshOpsPanels(token);
+                          }}
+                        >
+                          <RotateCcw size={13} /> Replay
+                        </button>
+                      )}
                     </div>
                   ))
                 )}

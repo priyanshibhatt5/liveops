@@ -70,7 +70,7 @@ class PostgresTestcontainersTest {
     @Autowired private AlertIngestionService alertIngestionService;
 
     @Test
-    void flywayMigrationsV1ThroughV7AndCoreModulesWorkOnRealPostgres() {
+    void flywayMigrationsV1ThroughV8AndCoreModulesWorkOnRealPostgres() {
         AuthResponse auth = authService.register(new RegisterRequest(
                 "Postgres Org", "PG Admin", "pg@org.io", "Password123!"
         ));

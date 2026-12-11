@@ -764,6 +764,7 @@ textarea {
 
 .stat-OPEN { background: #1b73f3; color: #ffffff; }
 .stat-ACKNOWLEDGED { background: var(--pink); color: #ffffff; }
+.stat-INVESTIGATING { background: var(--amber); color: #121216; }
 .stat-RESOLVED { background: #ffffff; color: #121216; }
 
 .health-HEALTHY { background: rgba(34, 197, 94, 0.2); color: #86efac; }

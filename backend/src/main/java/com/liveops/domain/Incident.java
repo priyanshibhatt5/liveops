@@ -71,6 +71,22 @@ public class Incident {
     @Column(name = "sla_breached_at")
     private Instant slaBreachedAt;
 
+    @Version
+    @Column(nullable = false)
+    private long version;
+
+    @Column(name = "group_key", length = 200)
+    private String groupKey;
+
+    @Column(name = "investigating_at")
+    private Instant investigatingAt;
+
+    @Column(name = "reopened_count", nullable = false)
+    private int reopenedCount;
+
+    @Column(name = "last_reopened_at")
+    private Instant lastReopenedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -127,8 +143,27 @@ public class Incident {
     public Instant getEscalatedAt() { return escalatedAt; }
     public boolean isSlaBreached() { return slaBreached; }
     public Instant getSlaBreachedAt() { return slaBreachedAt; }
+    public long getVersion() { return version; }
+    public String getGroupKey() { return groupKey; }
+    public Instant getInvestigatingAt() { return investigatingAt; }
+    public int getReopenedCount() { return reopenedCount; }
+    public Instant getLastReopenedAt() { return lastReopenedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+
+    public void setGroupKey(String groupKey) {
+        this.groupKey = groupKey;
+    }
+
+    public boolean escalateSeverity(IncidentSeverity targetSeverity, Instant now) {
+        if (targetSeverity == null) return false;
+        if (severityRank(targetSeverity) > severityRank(this.severity)) {
+            this.severity = targetSeverity;
+            this.updatedAt = now;
+            return true;
+        }
+        return false;
+    }
 
     public void setSlaDeadlines(Instant ackDueAt, Instant resolveDueAt) {
         this.ackDueAt = ackDueAt;
@@ -153,12 +188,26 @@ public class Incident {
     }
 
     public void acknowledge(Instant now) {
-        if (this.status == IncidentStatus.RESOLVED) {
-            throw new IllegalStateException("Cannot acknowledge a resolved incident");
+        if (!this.status.canTransitionTo(IncidentStatus.ACKNOWLEDGED)) {
+            throw new IllegalStateException("Invalid incident transition from " + this.status + " to ACKNOWLEDGED");
         }
         this.status = IncidentStatus.ACKNOWLEDGED;
         if (this.acknowledgedAt == null) {
             this.acknowledgedAt = now;
+        }
+        this.updatedAt = now;
+    }
+
+    public void startInvestigation(Instant now) {
+        if (!this.status.canTransitionTo(IncidentStatus.INVESTIGATING)) {
+            throw new IllegalStateException("Invalid incident transition from " + this.status + " to INVESTIGATING");
+        }
+        this.status = IncidentStatus.INVESTIGATING;
+        if (this.acknowledgedAt == null) {
+            this.acknowledgedAt = now;
+        }
+        if (this.investigatingAt == null) {
+            this.investigatingAt = now;
         }
         this.updatedAt = now;
     }
@@ -169,8 +218,31 @@ public class Incident {
     }
 
     public void resolve(Instant now) {
+        if (!this.status.canTransitionTo(IncidentStatus.RESOLVED)) {
+            throw new IllegalStateException("Invalid incident transition from " + this.status + " to RESOLVED");
+        }
         this.status = IncidentStatus.RESOLVED;
         this.resolvedAt = now;
         this.updatedAt = now;
+    }
+
+    public void reopen(Instant now) {
+        if (!this.status.canTransitionTo(IncidentStatus.OPEN)) {
+            throw new IllegalStateException("Invalid incident transition from " + this.status + " to OPEN (reopen)");
+        }
+        this.status = IncidentStatus.OPEN;
+        this.resolvedAt = null;
+        this.reopenedCount += 1;
+        this.lastReopenedAt = now;
+        this.updatedAt = now;
+    }
+
+    private int severityRank(IncidentSeverity sev) {
+        return switch (sev) {
+            case CRITICAL -> 4;
+            case HIGH -> 3;
+            case MEDIUM -> 2;
+            case LOW -> 1;
+        };
     }
 }

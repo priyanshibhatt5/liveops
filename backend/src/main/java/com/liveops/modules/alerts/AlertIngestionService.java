@@ -9,6 +9,7 @@ import com.liveops.modules.applications.ApiKeyPrincipal;
 import com.liveops.modules.applications.IngestionApiKeyService;
 import com.liveops.modules.audit.AuditService;
 import com.liveops.modules.shared.CorrelationIdFilter;
+import com.liveops.modules.shared.ShortLivedStateStore;
 import com.liveops.modules.telemetry.TelemetryProperties;
 import com.liveops.modules.telemetry.TelemetryService;
 import com.liveops.repository.MonitoredServiceRepository;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -37,6 +39,7 @@ import java.util.*;
 public class AlertIngestionService {
 
     private static final Instant GO_ZERO_CUTOFF = Instant.EPOCH;
+    private static final Duration IDEMPOTENCY_CACHE_TTL = Duration.ofMinutes(15);
 
     private final AlertRecordRepository alertRepository;
     private final MonitoredServiceRepository serviceRepository;
@@ -44,6 +47,7 @@ public class AlertIngestionService {
     private final IncidentService incidentService;
     private final AuditService auditService;
     private final TelemetryProperties telemetryProperties;
+    private final ShortLivedStateStore stateStore;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate requiresNewTx;
     private final Counter alertsReceivedCounter;
@@ -56,6 +60,7 @@ public class AlertIngestionService {
             IncidentService incidentService,
             AuditService auditService,
             TelemetryProperties telemetryProperties,
+            ShortLivedStateStore stateStore,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager,
             MeterRegistry meterRegistry
@@ -66,6 +71,7 @@ public class AlertIngestionService {
         this.incidentService = incidentService;
         this.auditService = auditService;
         this.telemetryProperties = telemetryProperties;
+        this.stateStore = stateStore;
         this.objectMapper = objectMapper;
         this.requiresNewTx = new TransactionTemplate(transactionManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -112,6 +118,9 @@ public class AlertIngestionService {
         String idempotencyKey = explicitKey != null
                 ? prefixKey("api", explicitKey)
                 : "api:" + UUID.randomUUID();
+        String groupKey = (request.groupKey() != null && !request.groupKey().isBlank())
+                ? truncate(request.groupKey(), 200)
+                : "svc:" + service.getId();
 
         return persistAlertIdempotently(
                 service.getTenantId(),
@@ -119,6 +128,7 @@ public class AlertIngestionService {
                 service.getId(),
                 idempotencyKey,
                 fingerprint,
+                groupKey,
                 "API_KEY",
                 status,
                 severity,
@@ -132,6 +142,38 @@ public class AlertIngestionService {
                 endsAt,
                 IncidentSource.TELEMETRY_ALERT,
                 "api-key:" + principal.keyPrefix()
+        );
+    }
+
+    public AlertRecordView ingestServiceWebhookAlert(
+            MonitoredService service,
+            String title,
+            String description,
+            IncidentSeverity severity,
+            String fingerprint
+    ) {
+        Instant now = Instant.now();
+        String effectiveFp = normalizeFingerprint(fingerprint, service.getId(), title, "{}");
+        return persistAlertIdempotently(
+                service.getTenantId(),
+                service.getApplicationId(),
+                service.getId(),
+                "wh:" + UUID.randomUUID(),
+                effectiveFp,
+                "svc:" + service.getId(),
+                "WEBHOOK",
+                AlertRecordStatus.FIRING,
+                severity != null ? severity : IncidentSeverity.HIGH,
+                truncate(title, 160),
+                truncate(title, 500),
+                description,
+                "{}",
+                "{}",
+                null,
+                now,
+                null,
+                IncidentSource.WEBHOOK,
+                "service-webhook:" + service.getServiceKey()
         );
     }
 
@@ -182,17 +224,32 @@ public class AlertIngestionService {
 
     @Transactional(readOnly = true)
     public List<AlertRecordView> listAlerts(UUID tenantId, UUID serviceId, int limit) {
+        return listAlerts(tenantId, serviceId, null, null, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlertRecordView> listAlerts(
+            UUID tenantId,
+            UUID serviceId,
+            AlertRecordStatus status,
+            IncidentSeverity severity,
+            int limit
+    ) {
         int boundedLimit = Math.max(1, Math.min(200, limit));
         var pageable = PageRequest.of(0, boundedLimit);
-        List<AlertRecord> rows;
         if (serviceId != null) {
             serviceRepository.findByIdAndTenantId(serviceId, tenantId)
                     .orElseThrow(() -> new NotFoundException("Monitored service not found"));
-            rows = alertRepository.findByTenantIdAndServiceIdOrderByReceivedAtDesc(tenantId, serviceId, pageable);
-        } else {
-            rows = alertRepository.findByTenantIdOrderByReceivedAtDesc(tenantId, pageable);
         }
+        List<AlertRecord> rows = alertRepository.searchAlerts(tenantId, serviceId, status, severity, pageable);
         return rows.stream().map(r -> toView(r, false)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AlertRecordView getAlert(UUID tenantId, UUID alertId) {
+        AlertRecord record = alertRepository.findByIdAndTenantId(alertId, tenantId)
+                .orElseThrow(() -> new NotFoundException("Alert record not found"));
+        return toView(record, false);
     }
 
     private void validateAlertmanagerEnvelope(AlertmanagerWebhookRequest payload) {
@@ -273,11 +330,15 @@ public class AlertIngestionService {
                     tenantId + "|" + targetService.getId() + "|" + fingerprint + "|"
                             + status.name() + "|" + startsAt + "|" + (endsAt != null ? endsAt : "")
             );
+            String effectiveGroupKey = (payload.groupKey() != null && !payload.groupKey().isBlank())
+                    ? truncate(payload.groupKey(), 200)
+                    : "svc:" + targetService.getId();
 
             prepared.add(new PreparedAlert(
                     targetService,
                     idempotencyKey,
                     fingerprint,
+                    effectiveGroupKey,
                     status,
                     severity,
                     alertName,
@@ -362,6 +423,7 @@ public class AlertIngestionService {
                     item.service().getId(),
                     item.idempotencyKey(),
                     item.fingerprint(),
+                    item.groupKey(),
                     "ALERTMANAGER",
                     item.status(),
                     item.severity(),
@@ -404,6 +466,7 @@ public class AlertIngestionService {
             UUID serviceId,
             String idempotencyKey,
             String fingerprint,
+            String groupKey,
             String source,
             AlertRecordStatus status,
             IncidentSeverity severity,
@@ -418,8 +481,10 @@ public class AlertIngestionService {
             IncidentSource incidentSource,
             String actorLabel
     ) {
+        String cacheKey = "idem:" + tenantId + ":" + idempotencyKey;
         Optional<AlertRecord> existing = alertRepository.findByTenantIdAndIdempotencyKey(tenantId, idempotencyKey);
         if (existing.isPresent()) {
+            stateStore.putIfAbsent(cacheKey, existing.get().getId().toString(), IDEMPOTENCY_CACHE_TTL);
             alertsIdempotentDuplicateCounter.increment();
             return toView(existing.get(), true);
         }
@@ -448,6 +513,7 @@ public class AlertIngestionService {
                         endsAt,
                         now
                 );
+                record.setGroupKey(groupKey);
                 alertRepository.saveAndFlush(record);
 
                 UUID incidentId = null;
@@ -459,7 +525,8 @@ public class AlertIngestionService {
                             description,
                             severity,
                             incidentSource,
-                            fingerprint
+                            fingerprint,
+                            groupKey
                     );
                     incidentId = incident.id();
                 } else {
@@ -488,6 +555,7 @@ public class AlertIngestionService {
                         "fingerprint=" + fingerprint + ", incidentId=" + incidentId
                 );
 
+                stateStore.putIfAbsent(cacheKey, record.getId().toString(), IDEMPOTENCY_CACHE_TTL);
                 alertsReceivedCounter.increment();
                 return toView(record, false);
             });
@@ -591,6 +659,7 @@ public class AlertIngestionService {
                 entity.getIncidentId(),
                 entity.getIdempotencyKey(),
                 entity.getFingerprint(),
+                entity.getGroupKey(),
                 entity.getSource(),
                 entity.getStatus(),
                 entity.getSeverity(),
@@ -611,6 +680,7 @@ public class AlertIngestionService {
             MonitoredService service,
             String idempotencyKey,
             String fingerprint,
+            String groupKey,
             AlertRecordStatus status,
             IncidentSeverity severity,
             String alertName,

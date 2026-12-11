@@ -25,7 +25,7 @@ erDiagram
 
 ---
 
-## 2. Implemented Tables (`V1`–`V7`)
+## 2. Implemented Tables (`V1`–`V8`)
 
 | Migration | Table | Primary Key | Foreign Keys | Key Indexes & Unique Constraints |
 |---|---|---|---|---|
@@ -54,6 +54,8 @@ erDiagram
 | `V6` | `alert_records` | `id (UUID)` | `tenant_id`, `application_id`, `service_id`, `incident_id` | `UNIQUE (tenant_id, idempotency_key)`, `chk_alert_status`, `idx_alerts_tenant_service_time`, `idx_alerts_tenant_fp_status`, `idx_alerts_received_at` |
 | `V6` | `anomaly_detections` | `id (UUID)` | `tenant_id`, `application_id`, `service_id -> monitored_services(id)` | `idx_anomaly_tenant_service_time`, `idx_anomaly_detected_at` |
 | `V7` | `monitored_services` (metadata & OTel/Prom) | — | — | Adds `tier`, `runtime`, `version_tag`, `prometheus_scrape_url`, `metadata_json` |
+| `V8` | `incidents` & `alert_records` (lifecycle & grouping) | — | — | Adds `@Version`, `group_key`, `investigating_at`, `reopened_count`, `last_reopened_at`, `idx_incidents_tenant_group_status`, `idx_alerts_tenant_group_time` |
+| `V8` | `dead_letter_events` | `id (UUID)` | `tenant_id -> tenants(id)` | Stores exhausted outbox/Kafka failures + replay tracking (`replayed_at`), `idx_dlq_tenant_time` |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.

@@ -48,6 +48,18 @@ public final class OperationsDtos {
             Instant createdAt
     ) {}
 
+    public record DeadLetterEventView(
+            UUID id,
+            UUID outboxEventId,
+            String topic,
+            UUID aggregateId,
+            String eventType,
+            String failureReason,
+            int retryCount,
+            Instant replayedAt,
+            Instant createdAt
+    ) {}
+
     public record NotificationLogView(
             UUID id,
             UUID incidentId,

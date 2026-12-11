@@ -24,6 +24,7 @@ public final class AlertDtos {
             @Size(max = 160) String idempotencyKey,
             @NotBlank @Size(max = 160) String alertName,
             @Size(max = 200) String fingerprint,
+            @Size(max = 200) String groupKey,
             String status,
             IncidentSeverity severity,
             @Size(max = 500) String summary,
@@ -33,7 +34,28 @@ public final class AlertDtos {
             @Size(max = 500) String generatorUrl,
             Instant startsAt,
             Instant endsAt
-    ) {}
+    ) {
+        public IngestAlertRequest(
+                UUID tenantId,
+                UUID applicationId,
+                UUID serviceId,
+                String idempotencyKey,
+                String alertName,
+                String fingerprint,
+                String status,
+                IncidentSeverity severity,
+                String summary,
+                String description,
+                Map<String, String> labels,
+                Map<String, String> annotations,
+                String generatorUrl,
+                Instant startsAt,
+                Instant endsAt
+        ) {
+            this(tenantId, applicationId, serviceId, idempotencyKey, alertName, fingerprint, null,
+                    status, severity, summary, description, labels, annotations, generatorUrl, startsAt, endsAt);
+        }
+    }
 
     public record AlertmanagerWebhookRequest(
             String receiver,
@@ -66,6 +88,7 @@ public final class AlertDtos {
             UUID incidentId,
             String idempotencyKey,
             String fingerprint,
+            String groupKey,
             String source,
             AlertRecordStatus status,
             IncidentSeverity severity,

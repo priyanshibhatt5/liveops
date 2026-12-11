@@ -1,7 +1,8 @@
 package com.liveops.web;
 
-import com.liveops.domain.IncidentSource;
 import com.liveops.domain.MonitoredService;
+import com.liveops.modules.alerts.AlertDtos.AlertRecordView;
+import com.liveops.modules.alerts.AlertIngestionService;
 import com.liveops.repository.MonitoredServiceRepository;
 import com.liveops.service.IncidentService;
 import com.liveops.service.NotFoundException;
@@ -16,13 +17,16 @@ import org.springframework.web.bind.annotation.*;
 public class WebhookController {
 
     private final MonitoredServiceRepository serviceRepository;
+    private final AlertIngestionService alertIngestionService;
     private final IncidentService incidentService;
 
     public WebhookController(
             MonitoredServiceRepository serviceRepository,
+            AlertIngestionService alertIngestionService,
             IncidentService incidentService
     ) {
         this.serviceRepository = serviceRepository;
+        this.alertIngestionService = alertIngestionService;
         this.incidentService = incidentService;
     }
 
@@ -35,14 +39,13 @@ public class WebhookController {
         MonitoredService service = serviceRepository.findByServiceKey(serviceKey)
                 .orElseThrow(() -> new NotFoundException("Unknown service webhook key"));
 
-        return incidentService.ingestAlert(
-                service.getTenantId(),
-                service.getId(),
+        AlertRecordView record = alertIngestionService.ingestServiceWebhookAlert(
+                service,
                 request.title().trim(),
                 request.description(),
                 request.severity(),
-                IncidentSource.WEBHOOK,
                 request.fingerprint()
         );
+        return incidentService.getIncident(service.getTenantId(), record.incidentId());
     }
 }

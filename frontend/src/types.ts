@@ -5,25 +5,31 @@ export type WorkspaceTab =
   | 'services'
   | 'topology'
   | 'telemetry'
+  | 'alerts'
   | 'incidents'
   | 'runbooks'
   | 'analytics'
   | 'team';
 export type ServiceHealthStatus = 'UNKNOWN' | 'HEALTHY' | 'DEGRADED' | 'DOWN';
-export type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+export type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'INVESTIGATING' | 'RESOLVED';
 export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 export type IncidentSource =
   | 'HEALTH_CHECK'
   | 'WEBHOOK'
   | 'ALERTMANAGER'
   | 'TELEMETRY_ALERT'
+  | 'ANOMALY_DETECTION'
   | 'MANUAL';
 export type IncidentEventType =
   | 'CREATED'
   | 'ACKNOWLEDGED'
+  | 'INVESTIGATION_STARTED'
   | 'ASSIGNED'
   | 'RESOLVED'
+  | 'REOPENED'
   | 'ALERT_CORRELATED'
+  | 'SEVERITY_ESCALATED'
+  | 'NOTE_ADDED'
   | 'ESCALATED'
   | 'SLA_BREACHED'
   | 'STATUS_CHANGED'
@@ -145,10 +151,26 @@ export interface AlertRecordView {
   alertName: string;
   summary: string | null;
   description: string | null;
+  labelsJson: string;
+  annotationsJson: string;
+  generatorUrl: string | null;
   startsAt: string;
   endsAt: string | null;
   receivedAt: string;
   duplicate: boolean;
+  groupKey: string | null;
+}
+
+export interface DeadLetterEventView {
+  id: string;
+  outboxEventId: string | null;
+  topic: string;
+  aggregateId: string | null;
+  eventType: string;
+  failureReason: string | null;
+  retryCount: number;
+  replayedAt: string | null;
+  createdAt: string;
 }
 
 export interface AnomalyDetectionView {
@@ -197,16 +219,21 @@ export interface IncidentView {
   status: IncidentStatus;
   source: IncidentSource;
   fingerprint: string | null;
+  groupKey: string | null;
   assignedToId: string | null;
   assignedToName: string | null;
   createdById: string | null;
   alertCount: number;
+  reopenedCount: number;
   acknowledgedAt: string | null;
+  investigatingAt: string | null;
   resolvedAt: string | null;
+  lastReopenedAt: string | null;
   ackDueAt: string | null;
   resolveDueAt: string | null;
   escalated: boolean;
   slaBreached: boolean;
+  version: number;
   createdAt: string;
   updatedAt: string;
 }

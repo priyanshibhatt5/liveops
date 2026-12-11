@@ -1,9 +1,12 @@
 package com.liveops.web;
 
+import com.liveops.domain.IncidentSeverity;
 import com.liveops.domain.IncidentStatus;
+import com.liveops.modules.alerts.AlertDtos.AlertRecordView;
 import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.service.IncidentService;
 import com.liveops.web.dto.IncidentDtos.*;
+import com.liveops.web.dto.OperationsDtos.NotificationLogView;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -14,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/incidents")
+@RequestMapping({"/api/incidents", "/api/v1/incidents"})
 public class IncidentController {
 
     private final IncidentService incidentService;
@@ -26,9 +29,12 @@ public class IncidentController {
     @GetMapping
     public List<IncidentView> list(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
-            @RequestParam(required = false) IncidentStatus status
+            @RequestParam(required = false) IncidentStatus status,
+            @RequestParam(required = false) IncidentSeverity severity,
+            @RequestParam(required = false) UUID serviceId,
+            @RequestParam(required = false) String search
     ) {
-        return incidentService.listIncidents(principal.tenantId(), status);
+        return incidentService.listIncidents(principal.tenantId(), status, severity, serviceId, search);
     }
 
     @GetMapping("/{incidentId}")
@@ -58,6 +64,16 @@ public class IncidentController {
         return incidentService.acknowledge(principal, incidentId);
     }
 
+    @PostMapping("/{incidentId}/investigate")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
+    public IncidentView investigate(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID incidentId,
+            @RequestBody(required = false) InvestigateIncidentRequest request
+    ) {
+        return incidentService.startInvestigation(principal, incidentId, request != null ? request.note() : null);
+    }
+
     @PostMapping("/{incidentId}/assign")
     @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentView assign(
@@ -72,9 +88,20 @@ public class IncidentController {
     @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentView resolve(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
-            @PathVariable UUID incidentId
+            @PathVariable UUID incidentId,
+            @RequestBody(required = false) ResolveIncidentRequest request
     ) {
-        return incidentService.resolve(principal, incidentId);
+        return incidentService.resolve(principal, incidentId, request != null ? request.resolutionNote() : null);
+    }
+
+    @PostMapping("/{incidentId}/reopen")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
+    public IncidentView reopen(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID incidentId,
+            @RequestBody(required = false) ReopenIncidentRequest request
+    ) {
+        return incidentService.reopen(principal, incidentId, request != null ? request.reason() : null);
     }
 
     @GetMapping("/{incidentId}/events")
@@ -83,6 +110,17 @@ public class IncidentController {
             @PathVariable UUID incidentId
     ) {
         return incidentService.listEvents(principal.tenantId(), incidentId);
+    }
+
+    @PostMapping("/{incidentId}/notes")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
+    public IncidentEventView addNote(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID incidentId,
+            @Valid @RequestBody InvestigationNoteRequest request
+    ) {
+        return incidentService.addInvestigationNote(principal, incidentId, request.note());
     }
 
     @PostMapping("/{incidentId}/chat")
@@ -94,5 +132,21 @@ public class IncidentController {
             @Valid @RequestBody ChatMessageRequest request
     ) {
         return incidentService.postChatMessage(principal, incidentId, request.message());
+    }
+
+    @GetMapping("/{incidentId}/alerts")
+    public List<AlertRecordView> correlatedAlerts(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID incidentId
+    ) {
+        return incidentService.listIncidentAlerts(principal.tenantId(), incidentId);
+    }
+
+    @GetMapping("/{incidentId}/notifications")
+    public List<NotificationLogView> notifications(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID incidentId
+    ) {
+        return incidentService.listIncidentNotifications(principal.tenantId(), incidentId);
     }
 }

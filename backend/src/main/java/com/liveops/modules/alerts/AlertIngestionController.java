@@ -1,6 +1,8 @@
 package com.liveops.modules.alerts;
 
+import com.liveops.domain.IncidentSeverity;
 import com.liveops.modules.alerts.AlertDtos.*;
+import com.liveops.modules.alerts.AlertRecord.AlertRecordStatus;
 import com.liveops.modules.applications.ApiKeyPrincipal;
 import com.liveops.security.LiveOpsPrincipal;
 import jakarta.validation.Valid;
@@ -56,13 +58,24 @@ public class AlertIngestionController {
         return alertService.ingestAlertmanagerViaApiKey(principal, payload);
     }
 
-    @GetMapping("/api/v1/telemetry/alerts")
+    @GetMapping({"/api/v1/telemetry/alerts", "/api/v1/alerts"})
     @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER', 'VIEWER')")
     public List<AlertRecordView> listAlerts(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @RequestParam(required = false) UUID serviceId,
+            @RequestParam(required = false) AlertRecordStatus status,
+            @RequestParam(required = false) IncidentSeverity severity,
             @RequestParam(defaultValue = "50") int limit
     ) {
-        return alertService.listAlerts(principal.tenantId(), serviceId, limit);
+        return alertService.listAlerts(principal.tenantId(), serviceId, status, severity, limit);
+    }
+
+    @GetMapping("/api/v1/alerts/{alertId}")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER', 'VIEWER')")
+    public AlertRecordView getAlert(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID alertId
+    ) {
+        return alertService.getAlert(principal.tenantId(), alertId);
     }
 }

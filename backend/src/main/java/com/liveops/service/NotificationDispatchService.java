@@ -120,27 +120,41 @@ public class NotificationDispatchService {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             executor.submit(() -> {
                 Instant now = Instant.now();
-                String status;
-                String detail;
-                try {
-                    String safeTitle = incident.getTitle().replace("\"", "\\\"");
-                    String payload = "SLACK".equals(ch.getChannelType())
-                            ? "{\"text\":\"[LiveOps " + eventLabel + "] *" + incident.getSeverity() + "*: " + safeTitle + "\"}"
-                            : "{\"event\":\"" + eventLabel + "\",\"incidentId\":\"" + incident.getId()
-                            + "\",\"severity\":\"" + incident.getSeverity() + "\",\"title\":\"" + safeTitle + "\"}";
+                String status = "FAILED";
+                String detail = "";
+                String safeTitle = incident.getTitle().replace("\"", "\\\"");
+                String payload = "SLACK".equals(ch.getChannelType())
+                        ? "{\"text\":\"[LiveOps " + eventLabel + "] *" + incident.getSeverity() + "*: " + safeTitle + "\"}"
+                        : "{\"event\":\"" + eventLabel + "\",\"incidentId\":\"" + incident.getId()
+                        + "\",\"severity\":\"" + incident.getSeverity() + "\",\"title\":\"" + safeTitle + "\"}";
 
-                    HttpRequest req = HttpRequest.newBuilder()
-                            .uri(URI.create(ch.getTarget()))
-                            .timeout(Duration.ofSeconds(3))
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(payload))
-                            .build();
-                    HttpResponse<Void> resp = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
-                    status = resp.statusCode() >= 200 && resp.statusCode() < 300 ? "SENT" : "FAILED";
-                    detail = ch.getName() + " HTTP " + resp.statusCode();
-                } catch (Exception ex) {
-                    status = "FAILED";
-                    detail = ch.getName() + ": " + ex.getMessage();
+                int maxAttempts = 2;
+                for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                    try {
+                        HttpRequest req = HttpRequest.newBuilder()
+                                .uri(URI.create(ch.getTarget()))
+                                .timeout(Duration.ofSeconds(3))
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                                .build();
+                        HttpResponse<Void> resp = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+                        if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                            status = "SENT";
+                            detail = ch.getName() + " HTTP " + resp.statusCode() + " (attempt " + attempt + ")";
+                            break;
+                        }
+                        detail = ch.getName() + " HTTP " + resp.statusCode() + " (attempt " + attempt + ")";
+                    } catch (Exception ex) {
+                        detail = ch.getName() + " attempt " + attempt + ": " + ex.getMessage();
+                    }
+                    if (attempt < maxAttempts) {
+                        try {
+                            Thread.sleep(150L * attempt);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
                 }
                 logRepository.save(new NotificationLog(
                         UUID.randomUUID(),

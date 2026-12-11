@@ -2,11 +2,15 @@ package com.liveops.service;
 
 import com.liveops.config.AppProperties;
 import com.liveops.domain.*;
+import com.liveops.modules.alerts.AlertRecord;
+import com.liveops.modules.alerts.AlertRecord.AlertRecordStatus;
+import com.liveops.modules.alerts.AlertRecordRepository;
 import com.liveops.modules.applications.ApplicationRepository;
 import com.liveops.modules.audit.AuditService;
 import com.liveops.repository.HealthCheckLogRepository;
 import com.liveops.repository.MonitoredServiceRepository;
 import com.liveops.security.LiveOpsPrincipal;
+import com.liveops.web.dto.IncidentDtos.IncidentView;
 import com.liveops.web.dto.ServiceDtos.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -31,6 +35,7 @@ public class MonitoredServiceService {
     private final MonitoredServiceRepository serviceRepository;
     private final HealthCheckLogRepository logRepository;
     private final ApplicationRepository applicationRepository;
+    private final AlertRecordRepository alertRepository;
     private final IncidentService incidentService;
     private final AuditService auditService;
     private final RealtimeBroadcaster broadcaster;
@@ -43,6 +48,7 @@ public class MonitoredServiceService {
             MonitoredServiceRepository serviceRepository,
             HealthCheckLogRepository logRepository,
             ApplicationRepository applicationRepository,
+            AlertRecordRepository alertRepository,
             IncidentService incidentService,
             AuditService auditService,
             RealtimeBroadcaster broadcaster,
@@ -53,6 +59,7 @@ public class MonitoredServiceService {
         this.serviceRepository = serviceRepository;
         this.logRepository = logRepository;
         this.applicationRepository = applicationRepository;
+        this.alertRepository = alertRepository;
         this.incidentService = incidentService;
         this.auditService = auditService;
         this.broadcaster = broadcaster;
@@ -280,15 +287,41 @@ public class MonitoredServiceService {
             service.recordFailure(now, message);
             serviceRepository.save(service);
             if (service.getCurrentStatus() == ServiceHealthStatus.DOWN) {
-                incidentService.ingestAlert(
+                String fp = "health-check:" + service.getId();
+                String groupKey = "svc:" + service.getId();
+                IncidentView incident = incidentService.ingestAlert(
                         service.getTenantId(),
                         service.getId(),
                         service.getName() + " health check failing",
                         "Health endpoint " + service.getHealthUrl() + " failed (" + message + ")",
                         IncidentSeverity.CRITICAL,
                         IncidentSource.HEALTH_CHECK,
-                        "health-check:" + service.getId()
+                        fp,
+                        groupKey
                 );
+                AlertRecord alert = new AlertRecord(
+                        UUID.randomUUID(),
+                        service.getTenantId(),
+                        service.getApplicationId(),
+                        service.getId(),
+                        incident.id(),
+                        "hc:" + UUID.randomUUID(),
+                        fp,
+                        "HEALTH_CHECK",
+                        AlertRecordStatus.FIRING,
+                        IncidentSeverity.CRITICAL,
+                        service.getName() + "_health_check",
+                        service.getName() + " health check failing",
+                        message,
+                        "{}",
+                        "{}",
+                        null,
+                        now,
+                        null,
+                        now
+                );
+                alert.setGroupKey(groupKey);
+                alertRepository.save(alert);
             }
         }
 

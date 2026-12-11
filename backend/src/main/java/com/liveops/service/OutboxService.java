@@ -1,9 +1,12 @@
 package com.liveops.service;
 
 import com.liveops.config.AppProperties;
+import com.liveops.domain.DeadLetterEvent;
 import com.liveops.domain.OutboxEvent;
 import com.liveops.domain.OutboxStatus;
+import com.liveops.repository.DeadLetterEventRepository;
 import com.liveops.repository.OutboxEventRepository;
+import com.liveops.web.dto.OperationsDtos.DeadLetterEventView;
 import com.liveops.web.dto.OperationsDtos.OutboxEventView;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -21,18 +24,22 @@ public class OutboxService {
     private static final int MAX_RETRIES = 5;
 
     private final OutboxEventRepository outboxRepository;
+    private final DeadLetterEventRepository dlqRepository;
     private final OutboxPublisher outboxPublisher;
     private final AppProperties properties;
     private final Counter publishedCounter;
     private final Counter failedCounter;
+    private final Counter dlqCounter;
 
     public OutboxService(
             OutboxEventRepository outboxRepository,
+            DeadLetterEventRepository dlqRepository,
             OutboxPublisher outboxPublisher,
             AppProperties properties,
             MeterRegistry meterRegistry
     ) {
         this.outboxRepository = outboxRepository;
+        this.dlqRepository = dlqRepository;
         this.outboxPublisher = outboxPublisher;
         this.properties = properties;
         this.publishedCounter = Counter.builder("liveops.outbox.published")
@@ -40,6 +47,9 @@ public class OutboxService {
                 .register(meterRegistry);
         this.failedCounter = Counter.builder("liveops.outbox.failed")
                 .description("Outbox event relay failures")
+                .register(meterRegistry);
+        this.dlqCounter = Counter.builder("liveops.outbox.dead_letters")
+                .description("Outbox events routed to dead-letter storage after retry exhaustion")
                 .register(meterRegistry);
     }
 
@@ -53,7 +63,9 @@ public class OutboxService {
             String summary
     ) {
         Instant now = Instant.now();
-        String payload = "{\"eventType\":\"" + escapeJson(eventType)
+        UUID eventId = UUID.randomUUID();
+        String payload = "{\"eventId\":\"" + eventId
+                + "\",\"eventType\":\"" + escapeJson(eventType)
                 + "\",\"tenantId\":\"" + tenantId
                 + "\",\"aggregateType\":\"" + escapeJson(aggregateType)
                 + "\",\"aggregateId\":\"" + aggregateId
@@ -61,7 +73,7 @@ public class OutboxService {
                 + "\",\"timestamp\":\"" + now + "\"}";
 
         OutboxEvent event = new OutboxEvent(
-                UUID.randomUUID(),
+                eventId,
                 tenantId,
                 aggregateType,
                 aggregateId,
@@ -97,10 +109,77 @@ public class OutboxService {
             } catch (Exception ex) {
                 event.markFailedAttempt(now, ex.getMessage(), MAX_RETRIES);
                 failedCounter.increment();
+                if (event.getStatus() == OutboxStatus.FAILED) {
+                    routeToDeadLetter(event, ex.getMessage(), now);
+                }
             }
             outboxRepository.save(event);
         }
         return publishedCount;
+    }
+
+    private void routeToDeadLetter(OutboxEvent event, String error, Instant now) {
+        dlqRepository.save(new DeadLetterEvent(
+                UUID.randomUUID(),
+                event.getTenantId(),
+                event.getId(),
+                event.getTopic() + ".dlq",
+                event.getAggregateId(),
+                event.getEventType(),
+                event.getPayload(),
+                error,
+                event.getRetryCount(),
+                now
+        ));
+        dlqCounter.increment();
+    }
+
+    @Transactional(readOnly = true)
+    public List<DeadLetterEventView> listDeadLetters(UUID tenantId) {
+        return dlqRepository.findTop50ByTenantIdOrderByCreatedAtDesc(tenantId)
+                .stream()
+                .map(d -> new DeadLetterEventView(
+                        d.getId(),
+                        d.getOutboxEventId(),
+                        d.getTopic(),
+                        d.getAggregateId(),
+                        d.getEventType(),
+                        d.getFailureReason(),
+                        d.getRetryCount(),
+                        d.getReplayedAt(),
+                        d.getCreatedAt()
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public DeadLetterEventView replayDeadLetter(UUID tenantId, UUID dlqId) {
+        DeadLetterEvent dlq = dlqRepository.findByIdAndTenantId(dlqId, tenantId)
+                .orElseThrow(() -> new NotFoundException("Dead-letter event not found"));
+        Instant now = Instant.now();
+        if (dlq.getOutboxEventId() != null) {
+            outboxRepository.findById(dlq.getOutboxEventId()).ifPresent(ev -> {
+                ev.resetForReplay(now);
+                outboxRepository.save(ev);
+            });
+        } else {
+            outboxRepository.save(new OutboxEvent(
+                    UUID.randomUUID(),
+                    tenantId,
+                    "DEAD_LETTER_REPLAY",
+                    dlq.getAggregateId() != null ? dlq.getAggregateId() : dlq.getId(),
+                    dlq.getEventType(),
+                    dlq.getTopic().replace(".dlq", ""),
+                    dlq.getPayload(),
+                    now
+            ));
+        }
+        dlq.markReplayed(now);
+        dlqRepository.save(dlq);
+        return new DeadLetterEventView(
+                dlq.getId(), dlq.getOutboxEventId(), dlq.getTopic(), dlq.getAggregateId(),
+                dlq.getEventType(), dlq.getFailureReason(), dlq.getRetryCount(), dlq.getReplayedAt(), dlq.getCreatedAt()
+        );
     }
 
     @Transactional(readOnly = true)

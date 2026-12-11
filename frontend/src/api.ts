@@ -8,6 +8,7 @@ import type {
   BatchIngestionResult,
   BlastRadiusView,
   CreatedApiKeyView,
+  DeadLetterEventView,
   EscalationPolicyView,
   GitHubActivityView,
   HealthCheckLogView,
@@ -288,12 +289,32 @@ export const api = {
   listServiceChecks: (token: string, serviceId: string) =>
     request<HealthCheckLogView[]>(`/api/services/${serviceId}/checks`, {}, token),
 
-  listIncidents: (token: string, status?: IncidentStatus) =>
-    request<IncidentView[]>(
-      status ? `/api/incidents?status=${status}` : '/api/incidents',
-      {},
-      token
-    ),
+  listAlerts: (
+    token: string,
+    params?: { serviceId?: string; status?: 'FIRING' | 'RESOLVED'; severity?: IncidentSeverity; limit?: number }
+  ) => {
+    const qs = new URLSearchParams({ limit: String(params?.limit ?? 80) });
+    if (params?.serviceId) qs.set('serviceId', params.serviceId);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.severity) qs.set('severity', params.severity);
+    return request<AlertRecordView[]>(`/api/v1/alerts?${qs.toString()}`, {}, token);
+  },
+
+  getAlert: (token: string, alertId: string) =>
+    request<AlertRecordView>(`/api/v1/alerts/${alertId}`, {}, token),
+
+  listIncidents: (
+    token: string,
+    params?: { status?: IncidentStatus; severity?: IncidentSeverity; serviceId?: string; search?: string }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.severity) qs.set('severity', params.severity);
+    if (params?.serviceId) qs.set('serviceId', params.serviceId);
+    if (params?.search) qs.set('search', params.search);
+    const suffix = qs.toString();
+    return request<IncidentView[]>(suffix ? `/api/incidents?${suffix}` : '/api/incidents', {}, token);
+  },
 
   createIncident: (
     token: string,
@@ -318,6 +339,13 @@ export const api = {
       token
     ),
 
+  investigateIncident: (token: string, incidentId: string, note?: string) =>
+    request<IncidentView>(
+      `/api/incidents/${incidentId}/investigate`,
+      { method: 'POST', body: JSON.stringify(note ? { note } : {}) },
+      token
+    ),
+
   assignIncident: (token: string, incidentId: string, assigneeId: string) =>
     request<IncidentView>(
       `/api/incidents/${incidentId}/assign`,
@@ -325,12 +353,32 @@ export const api = {
       token
     ),
 
-  resolveIncident: (token: string, incidentId: string) =>
+  resolveIncident: (token: string, incidentId: string, resolutionNote?: string) =>
     request<IncidentView>(
       `/api/incidents/${incidentId}/resolve`,
-      { method: 'POST' },
+      { method: 'POST', body: JSON.stringify(resolutionNote ? { resolutionNote } : {}) },
       token
     ),
+
+  reopenIncident: (token: string, incidentId: string, reason?: string) =>
+    request<IncidentView>(
+      `/api/incidents/${incidentId}/reopen`,
+      { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) },
+      token
+    ),
+
+  addInvestigationNote: (token: string, incidentId: string, note: string) =>
+    request<IncidentEventView>(
+      `/api/incidents/${incidentId}/notes`,
+      { method: 'POST', body: JSON.stringify({ note }) },
+      token
+    ),
+
+  listIncidentAlerts: (token: string, incidentId: string) =>
+    request<AlertRecordView[]>(`/api/incidents/${incidentId}/alerts`, {}, token),
+
+  listIncidentNotifications: (token: string, incidentId: string) =>
+    request<NotificationLogView[]>(`/api/incidents/${incidentId}/notifications`, {}, token),
 
   listIncidentEvents: (token: string, incidentId: string) =>
     request<IncidentEventView[]>(`/api/incidents/${incidentId}/events`, {}, token),
@@ -387,6 +435,12 @@ export const api = {
 
   listOutbox: (token: string) =>
     request<OutboxEventView[]>('/api/outbox', {}, token),
+
+  listDeadLetters: (token: string) =>
+    request<DeadLetterEventView[]>('/api/outbox/dead-letters', {}, token),
+
+  replayDeadLetter: (token: string, dlqId: string) =>
+    request<DeadLetterEventView>(`/api/outbox/dead-letters/${dlqId}/replay`, { method: 'POST' }, token),
 
   listDependencies: (token: string) =>
     request<ServiceDependencyView[]>('/api/services/dependencies', {}, token),

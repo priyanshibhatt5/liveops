@@ -37,7 +37,9 @@ public class AnalyticsService {
 
         long total = incidents.size();
         long open = incidents.stream().filter(i -> i.getStatus() == IncidentStatus.OPEN).count();
-        long acked = incidents.stream().filter(i -> i.getStatus() == IncidentStatus.ACKNOWLEDGED).count();
+        long acked = incidents.stream()
+                .filter(i -> i.getStatus() == IncidentStatus.ACKNOWLEDGED || i.getStatus() == IncidentStatus.INVESTIGATING)
+                .count();
         long resolved = incidents.stream().filter(i -> i.getStatus() == IncidentStatus.RESOLVED).count();
         long breached = incidents.stream().filter(Incident::isSlaBreached).count();
 

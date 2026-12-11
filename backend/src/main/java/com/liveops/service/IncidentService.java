@@ -1,13 +1,23 @@
 package com.liveops.service;
 
 import com.liveops.domain.*;
+import com.liveops.modules.alerts.AlertDtos.AlertRecordView;
+import com.liveops.modules.alerts.AlertEngineProperties;
+import com.liveops.modules.alerts.AlertRecordRepository;
+import com.liveops.modules.alerts.SeverityCalculator;
+import com.liveops.modules.audit.AuditService;
 import com.liveops.repository.*;
 import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.web.dto.IncidentDtos.*;
+import com.liveops.web.dto.OperationsDtos.NotificationLogView;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -15,14 +25,17 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class IncidentService {
 
     private static final List<IncidentStatus> ACTIVE_STATUSES =
-            List.of(IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED);
+            List.of(IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED, IncidentStatus.INVESTIGATING);
     private static final String INCIDENTS_TOPIC = "liveops.incidents";
 
     private final IncidentRepository incidentRepository;
@@ -31,13 +44,20 @@ public class IncidentService {
     private final UserRepository userRepository;
     private final EscalationPolicyRepository policyRepository;
     private final NotificationLogRepository notificationRepository;
+    private final AlertRecordRepository alertRecordRepository;
+    private final ServiceDependencyService dependencyService;
+    private final SeverityCalculator severityCalculator;
+    private final AlertEngineProperties alertProperties;
     private final OutboxService outboxService;
     private final NotificationDispatchService notificationDispatchService;
+    private final AuditService auditService;
     private final RealtimeBroadcaster broadcaster;
+    private final TransactionTemplate requiresNewTx;
     private final Counter incidentsCreatedCounter;
     private final Counter alertsDeduplicatedCounter;
     private final Counter slaBreachesCounter;
     private final HttpClient webhookClient;
+    private final ConcurrentHashMap<String, Object> correlationLocks = new ConcurrentHashMap<>();
 
     public IncidentService(
             IncidentRepository incidentRepository,
@@ -46,9 +66,15 @@ public class IncidentService {
             UserRepository userRepository,
             EscalationPolicyRepository policyRepository,
             NotificationLogRepository notificationRepository,
+            AlertRecordRepository alertRecordRepository,
+            ServiceDependencyService dependencyService,
+            SeverityCalculator severityCalculator,
+            AlertEngineProperties alertProperties,
             OutboxService outboxService,
             NotificationDispatchService notificationDispatchService,
+            AuditService auditService,
             RealtimeBroadcaster broadcaster,
+            PlatformTransactionManager transactionManager,
             MeterRegistry meterRegistry
     ) {
         this.incidentRepository = incidentRepository;
@@ -57,9 +83,16 @@ public class IncidentService {
         this.userRepository = userRepository;
         this.policyRepository = policyRepository;
         this.notificationRepository = notificationRepository;
+        this.alertRecordRepository = alertRecordRepository;
+        this.dependencyService = dependencyService;
+        this.severityCalculator = severityCalculator;
+        this.alertProperties = alertProperties;
         this.outboxService = outboxService;
         this.notificationDispatchService = notificationDispatchService;
+        this.auditService = auditService;
         this.broadcaster = broadcaster;
+        this.requiresNewTx = new TransactionTemplate(transactionManager);
+        this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.incidentsCreatedCounter = Counter.builder("liveops.incidents.created")
                 .description("Total incidents created")
                 .register(meterRegistry);
@@ -76,10 +109,28 @@ public class IncidentService {
 
     @Transactional(readOnly = true)
     public List<IncidentView> listIncidents(UUID tenantId, IncidentStatus status) {
-        List<Incident> incidents = status != null
-                ? incidentRepository.findByTenantIdAndStatusOrderByUpdatedAtDesc(tenantId, status)
-                : incidentRepository.findByTenantIdOrderByUpdatedAtDesc(tenantId);
-        return incidents.stream().map(this::toView).toList();
+        return listIncidents(tenantId, status, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<IncidentView> listIncidents(
+            UUID tenantId,
+            IncidentStatus status,
+            IncidentSeverity severity,
+            UUID serviceId,
+            String search
+    ) {
+        List<Incident> incidents = (status == null && severity == null && serviceId == null)
+                ? incidentRepository.findByTenantIdOrderByUpdatedAtDesc(tenantId)
+                : incidentRepository.searchIncidents(tenantId, status, severity, serviceId);
+        String needle = search != null && !search.isBlank() ? search.trim().toLowerCase(Locale.ROOT) : null;
+        return incidents.stream()
+                .map(this::toView)
+                .filter(v -> needle == null
+                        || v.title().toLowerCase(Locale.ROOT).contains(needle)
+                        || (v.serviceName() != null && v.serviceName().toLowerCase(Locale.ROOT).contains(needle))
+                        || (v.fingerprint() != null && v.fingerprint().toLowerCase(Locale.ROOT).contains(needle)))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -99,10 +150,40 @@ public class IncidentService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<AlertRecordView> listIncidentAlerts(UUID tenantId, UUID incidentId) {
+        incidentRepository.findByIdAndTenantId(incidentId, tenantId)
+                .orElseThrow(() -> new NotFoundException("Incident not found"));
+        return alertRecordRepository.findByTenantIdAndIncidentIdOrderByReceivedAtDesc(
+                        tenantId, incidentId, PageRequest.of(0, 100))
+                .stream()
+                .map(a -> new AlertRecordView(
+                        a.getId(), a.getTenantId(), a.getApplicationId(), a.getServiceId(), a.getIncidentId(),
+                        a.getIdempotencyKey(), a.getFingerprint(), a.getGroupKey(), a.getSource(), a.getStatus(),
+                        a.getSeverity(), a.getAlertName(), a.getSummary(), a.getDescription(),
+                        a.getLabelsJson(), a.getAnnotationsJson(), a.getGeneratorUrl(),
+                        a.getStartsAt(), a.getEndsAt(), a.getReceivedAt(), false
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<NotificationLogView> listIncidentNotifications(UUID tenantId, UUID incidentId) {
+        incidentRepository.findByIdAndTenantId(incidentId, tenantId)
+                .orElseThrow(() -> new NotFoundException("Incident not found"));
+        return notificationRepository.findByIncidentIdAndTenantIdOrderByCreatedAtDesc(incidentId, tenantId)
+                .stream()
+                .map(n -> new NotificationLogView(
+                        n.getId(), n.getIncidentId(), n.getChannel(), n.getTarget(), n.getStatus(), n.getDetail(), n.getCreatedAt()
+                ))
+                .toList();
+    }
+
     @Transactional
     public IncidentView createManualIncident(LiveOpsPrincipal actor, CreateIncidentRequest request) {
+        MonitoredService service = null;
         if (request.serviceId() != null) {
-            serviceRepository.findByIdAndTenantId(request.serviceId(), actor.tenantId())
+            service = serviceRepository.findByIdAndTenantId(request.serviceId(), actor.tenantId())
                     .orElseThrow(() -> new NotFoundException("Monitored service not found"));
         }
 
@@ -111,17 +192,21 @@ public class IncidentService {
                 : null;
 
         if (fingerprint != null) {
-            return ingestAlertInternal(
-                    actor.tenantId(),
-                    request.serviceId(),
-                    request.title().trim(),
-                    request.description(),
-                    request.severity(),
-                    IncidentSource.MANUAL,
-                    fingerprint,
-                    actor.userId(),
-                    actor.fullName()
-            );
+            String lockKey = actor.tenantId() + ":" + fingerprint;
+            synchronized (lockFor(lockKey)) {
+                return ingestAlertInternal(
+                        actor.tenantId(),
+                        request.serviceId(),
+                        request.title().trim(),
+                        request.description(),
+                        request.severity(),
+                        IncidentSource.MANUAL,
+                        fingerprint,
+                        service != null ? "svc:" + service.getId() : null,
+                        actor.userId(),
+                        actor.fullName()
+                );
+            }
         }
 
         Instant now = Instant.now();
@@ -131,12 +216,15 @@ public class IncidentService {
                 request.serviceId(),
                 request.title().trim(),
                 request.description(),
-                request.severity(),
+                computeEffectiveSeverity(actor.tenantId(), service, request.severity(), 1),
                 IncidentSource.MANUAL,
                 null,
                 actor.userId(),
                 now
         );
+        if (service != null) {
+            incident.setGroupKey("svc:" + service.getId());
+        }
         applySlaDeadlines(incident, now);
         incidentRepository.save(incident);
         incidentsCreatedCounter.increment();
@@ -159,13 +247,21 @@ public class IncidentService {
                 incident.getTitle()
         );
         notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_CREATED");
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_CREATED",
+                "INCIDENT",
+                incident.getId().toString(),
+                incident.getTitle()
+        );
 
         IncidentView view = toView(incident);
         broadcastIncidentUpdate("INCIDENT_CREATED", view, toEventView(event));
         return view;
     }
 
-    @Transactional
     public IncidentView ingestAlert(
             UUID tenantId,
             UUID serviceId,
@@ -175,20 +271,42 @@ public class IncidentService {
             IncidentSource source,
             String fingerprint
     ) {
+        return ingestAlert(tenantId, serviceId, title, description, severity, source, fingerprint, null);
+    }
+
+    public IncidentView ingestAlert(
+            UUID tenantId,
+            UUID serviceId,
+            String title,
+            String description,
+            IncidentSeverity severity,
+            IncidentSource source,
+            String fingerprint,
+            String groupKey
+    ) {
         String effectiveFingerprint = (fingerprint != null && !fingerprint.isBlank())
                 ? fingerprint.trim()
-                : source.name() + ":" + (serviceId != null ? serviceId : title.trim().toLowerCase());
-        return ingestAlertInternal(
-                tenantId,
-                serviceId,
-                title,
-                description,
-                severity != null ? severity : IncidentSeverity.HIGH,
-                source,
-                effectiveFingerprint,
-                null,
-                "LiveOps Monitor"
-        );
+                : source.name() + ":" + (serviceId != null ? serviceId : title.trim().toLowerCase(Locale.ROOT));
+        String effectiveGroupKey = (groupKey != null && !groupKey.isBlank())
+                ? groupKey.trim()
+                : (serviceId != null ? "svc:" + serviceId : null);
+
+        // Lock on group/service correlation bucket so simultaneous alerts merge cleanly after commit
+        String lockKey = tenantId + ":" + (effectiveGroupKey != null ? effectiveGroupKey : effectiveFingerprint);
+        synchronized (lockFor(lockKey)) {
+            return requiresNewTx.execute(tx -> ingestAlertInternal(
+                    tenantId,
+                    serviceId,
+                    title,
+                    description,
+                    severity != null ? severity : IncidentSeverity.HIGH,
+                    source,
+                    effectiveFingerprint,
+                    effectiveGroupKey,
+                    null,
+                    "LiveOps Monitor"
+            ));
+        }
     }
 
     @Transactional
@@ -235,6 +353,16 @@ public class IncidentService {
                             INCIDENTS_TOPIC,
                             effectiveReason
                     );
+                    notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_RESOLVED");
+                    auditService.record(
+                            tenantId,
+                            null,
+                            effectiveActor,
+                            "INCIDENT_AUTO_RESOLVED",
+                            "INCIDENT",
+                            incident.getId().toString(),
+                            effectiveReason
+                    );
                     IncidentView view = toView(incident);
                     broadcastIncidentUpdate("INCIDENT_RESOLVED", view, toEventView(event));
                     return view;
@@ -274,6 +402,67 @@ public class IncidentService {
                 INCIDENTS_TOPIC,
                 incident.getTitle()
         );
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_ACKNOWLEDGED",
+                "INCIDENT",
+                incident.getId().toString(),
+                "Acknowledged from OPEN"
+        );
+
+        IncidentView view = toView(incident);
+        broadcastIncidentUpdate("INCIDENT_UPDATED", view, toEventView(event));
+        return view;
+    }
+
+    @Transactional
+    public IncidentView startInvestigation(LiveOpsPrincipal actor, UUID incidentId, String note) {
+        Incident incident = incidentRepository.findByIdAndTenantId(incidentId, actor.tenantId())
+                .orElseThrow(() -> new NotFoundException("Incident not found"));
+
+        Instant now = Instant.now();
+        try {
+            incident.startInvestigation(now);
+        } catch (IllegalStateException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+        if (incident.getAssignedToId() == null) {
+            incident.assignTo(actor.userId(), now);
+        }
+        incidentRepository.save(incident);
+
+        String message = (note != null && !note.isBlank())
+                ? actor.fullName() + " started investigation: " + note.trim()
+                : actor.fullName() + " moved incident to INVESTIGATING";
+
+        IncidentEvent event = saveEvent(
+                actor.tenantId(),
+                incident.getId(),
+                actor.userId(),
+                actor.fullName(),
+                IncidentEventType.INVESTIGATION_STARTED,
+                message,
+                now
+        );
+        outboxService.enqueue(
+                actor.tenantId(),
+                "INCIDENT",
+                incident.getId(),
+                "INCIDENT_INVESTIGATING",
+                INCIDENTS_TOPIC,
+                message
+        );
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_INVESTIGATING",
+                "INCIDENT",
+                incident.getId().toString(),
+                message
+        );
 
         IncidentView view = toView(incident);
         broadcastIncidentUpdate("INCIDENT_UPDATED", view, toEventView(event));
@@ -308,6 +497,16 @@ public class IncidentService {
                 INCIDENTS_TOPIC,
                 "Assigned to " + assignee.getFullName()
         );
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_ASSIGNED");
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_ASSIGNED",
+                "INCIDENT",
+                incident.getId().toString(),
+                "Assigned to " + assignee.getEmail()
+        );
 
         IncidentView view = toView(incident);
         broadcastIncidentUpdate("INCIDENT_UPDATED", view, toEventView(event));
@@ -316,12 +515,25 @@ public class IncidentService {
 
     @Transactional
     public IncidentView resolve(LiveOpsPrincipal actor, UUID incidentId) {
+        return resolve(actor, incidentId, null);
+    }
+
+    @Transactional
+    public IncidentView resolve(LiveOpsPrincipal actor, UUID incidentId, String resolutionNote) {
         Incident incident = incidentRepository.findByIdAndTenantId(incidentId, actor.tenantId())
                 .orElseThrow(() -> new NotFoundException("Incident not found"));
 
         Instant now = Instant.now();
-        incident.resolve(now);
+        try {
+            incident.resolve(now);
+        } catch (IllegalStateException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
         incidentRepository.save(incident);
+
+        String message = (resolutionNote != null && !resolutionNote.isBlank())
+                ? actor.fullName() + " marked the incident as resolved: " + resolutionNote.trim()
+                : actor.fullName() + " marked the incident as resolved";
 
         IncidentEvent event = saveEvent(
                 actor.tenantId(),
@@ -329,7 +541,7 @@ public class IncidentService {
                 actor.userId(),
                 actor.fullName(),
                 IncidentEventType.RESOLVED,
-                actor.fullName() + " marked the incident as resolved",
+                message,
                 now
         );
         outboxService.enqueue(
@@ -340,9 +552,98 @@ public class IncidentService {
                 INCIDENTS_TOPIC,
                 incident.getTitle()
         );
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_RESOLVED");
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_RESOLVED",
+                "INCIDENT",
+                incident.getId().toString(),
+                message
+        );
 
         IncidentView view = toView(incident);
         broadcastIncidentUpdate("INCIDENT_RESOLVED", view, toEventView(event));
+        return view;
+    }
+
+    @Transactional
+    public IncidentView reopen(LiveOpsPrincipal actor, UUID incidentId, String reason) {
+        Incident incident = incidentRepository.findByIdAndTenantId(incidentId, actor.tenantId())
+                .orElseThrow(() -> new NotFoundException("Incident not found"));
+
+        Instant now = Instant.now();
+        try {
+            incident.reopen(now);
+        } catch (IllegalStateException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+        applySlaDeadlines(incident, now);
+        incidentRepository.save(incident);
+
+        String message = (reason != null && !reason.isBlank())
+                ? actor.fullName() + " reopened the incident: " + reason.trim()
+                : actor.fullName() + " reopened the resolved incident";
+
+        IncidentEvent event = saveEvent(
+                actor.tenantId(),
+                incident.getId(),
+                actor.userId(),
+                actor.fullName(),
+                IncidentEventType.REOPENED,
+                message,
+                now
+        );
+        outboxService.enqueue(
+                actor.tenantId(),
+                "INCIDENT",
+                incident.getId(),
+                "INCIDENT_REOPENED",
+                INCIDENTS_TOPIC,
+                message
+        );
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_REOPENED");
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_REOPENED",
+                "INCIDENT",
+                incident.getId().toString(),
+                message
+        );
+
+        IncidentView view = toView(incident);
+        broadcastIncidentUpdate("INCIDENT_REOPENED", view, toEventView(event));
+        return view;
+    }
+
+    @Transactional
+    public IncidentEventView addInvestigationNote(LiveOpsPrincipal actor, UUID incidentId, String note) {
+        Incident incident = incidentRepository.findByIdAndTenantId(incidentId, actor.tenantId())
+                .orElseThrow(() -> new NotFoundException("Incident not found"));
+        Instant now = Instant.now();
+        IncidentEvent event = saveEvent(
+                actor.tenantId(),
+                incident.getId(),
+                actor.userId(),
+                actor.fullName(),
+                IncidentEventType.NOTE_ADDED,
+                note.trim(),
+                now
+        );
+        auditService.record(
+                actor.tenantId(),
+                actor.userId(),
+                actor.email(),
+                "INCIDENT_NOTE_ADDED",
+                "INCIDENT",
+                incident.getId().toString(),
+                "Added investigation note"
+        );
+        IncidentEventView view = toEventView(event);
+        broadcastIncidentUpdate("INCIDENT_UPDATED", toView(incident), view);
         return view;
     }
 
@@ -430,6 +731,15 @@ public class IncidentService {
                 now
         ));
         notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_ESCALATED");
+        auditService.record(
+                incident.getTenantId(),
+                null,
+                "sla-scheduler",
+                "INCIDENT_ESCALATED",
+                "INCIDENT",
+                incident.getId().toString(),
+                escalationDetail
+        );
 
         broadcastIncidentUpdate("INCIDENT_UPDATED", toView(incident), toEventView(event));
     }
@@ -463,6 +773,7 @@ public class IncidentService {
                 INCIDENTS_TOPIC,
                 incident.getTitle()
         );
+        notificationDispatchService.notifyOnIncidentEvent(incident, "INCIDENT_SLA_BREACHED");
         broadcastIncidentUpdate("INCIDENT_UPDATED", toView(incident), toEventView(event));
     }
 
@@ -474,17 +785,34 @@ public class IncidentService {
             IncidentSeverity severity,
             IncidentSource source,
             String fingerprint,
+            String groupKey,
             UUID actorId,
             String actorName
     ) {
         Instant now = Instant.now();
+        MonitoredService service = serviceId == null ? null :
+                serviceRepository.findByIdAndTenantId(serviceId, tenantId).orElse(null);
+
         var existingOpt = incidentRepository.findFirstByTenantIdAndFingerprintAndStatusIn(
                 tenantId, fingerprint, ACTIVE_STATUSES
         );
 
+        // Alert grouping & correlation window: fold related alerts sharing (serviceId, groupKey) inside window
+        if (existingOpt.isEmpty() && serviceId != null && groupKey != null && !groupKey.isBlank()) {
+            int windowMins = Math.max(1, alertProperties.correlationWindowMinutes());
+            Instant windowCutoff = now.minus(windowMins, ChronoUnit.MINUTES);
+            existingOpt = incidentRepository
+                    .findFirstByTenantIdAndServiceIdAndGroupKeyAndStatusInAndUpdatedAtAfterOrderByUpdatedAtDesc(
+                            tenantId, serviceId, groupKey, ACTIVE_STATUSES, windowCutoff
+                    );
+        }
+
         if (existingOpt.isPresent()) {
             Incident existing = existingOpt.get();
             existing.incrementAlertCount(now);
+            IncidentSeverity candidateSeverity = computeEffectiveSeverity(
+                    tenantId, service, severity, existing.getAlertCount());
+            boolean upgraded = existing.escalateSeverity(candidateSeverity, now);
             incidentRepository.save(existing);
             alertsDeduplicatedCounter.increment();
 
@@ -494,7 +822,8 @@ public class IncidentService {
                     actorId,
                     actorName,
                     IncidentEventType.ALERT_CORRELATED,
-                    "Correlated repeat alert (#" + existing.getAlertCount() + "): " + title,
+                    "Correlated repeat alert (#" + existing.getAlertCount() + "): " + title
+                            + (upgraded ? " [severity escalated to " + existing.getSeverity() + "]" : ""),
                     now
             );
             outboxService.enqueue(
@@ -510,18 +839,20 @@ public class IncidentService {
             return view;
         }
 
+        IncidentSeverity calculatedSeverity = computeEffectiveSeverity(tenantId, service, severity, 1);
         Incident incident = new Incident(
                 UUID.randomUUID(),
                 tenantId,
                 serviceId,
                 title,
                 description,
-                severity,
+                calculatedSeverity,
                 source,
                 fingerprint,
                 actorId,
                 now
         );
+        incident.setGroupKey(groupKey);
         applySlaDeadlines(incident, now);
         incidentRepository.save(incident);
         incidentsCreatedCounter.increment();
@@ -550,6 +881,21 @@ public class IncidentService {
         return view;
     }
 
+    private IncidentSeverity computeEffectiveSeverity(
+            UUID tenantId,
+            MonitoredService service,
+            IncidentSeverity baseSeverity,
+            int alertCount
+    ) {
+        int blastCount = 0;
+        if (service != null) {
+            blastCount = dependencyService.computeBlastRadius(tenantId, service.getId())
+                    .impactedServices()
+                    .size();
+        }
+        return severityCalculator.calculate(baseSeverity, service, blastCount, alertCount);
+    }
+
     private void applySlaDeadlines(Incident incident, Instant now) {
         var policyOpt = policyRepository.findFirstByTenantIdAndEnabledTrueOrderByCreatedAtDesc(incident.getTenantId());
         int ackMinutes;
@@ -575,6 +921,13 @@ public class IncidentService {
                 now.plusSeconds(ackMinutes * 60L),
                 now.plusSeconds(resolveMinutes * 60L)
         );
+    }
+
+    private Object lockFor(String key) {
+        if (correlationLocks.size() > 1024) {
+            correlationLocks.clear();
+        }
+        return correlationLocks.computeIfAbsent(key, ignored -> new Object());
     }
 
     private void dispatchEscalationWebhook(Incident incident, String webhookUrl, Instant now) {
@@ -659,16 +1012,21 @@ public class IncidentService {
                 incident.getStatus(),
                 incident.getSource(),
                 incident.getFingerprint(),
+                incident.getGroupKey(),
                 incident.getAssignedToId(),
                 assigneeName,
                 incident.getCreatedById(),
                 incident.getAlertCount(),
+                incident.getReopenedCount(),
                 incident.getAcknowledgedAt(),
+                incident.getInvestigatingAt(),
                 incident.getResolvedAt(),
+                incident.getLastReopenedAt(),
                 incident.getAckDueAt(),
                 incident.getResolveDueAt(),
                 incident.isEscalated(),
                 incident.isSlaBreached(),
+                incident.getVersion(),
                 incident.getCreatedAt(),
                 incident.getUpdatedAt()
         );

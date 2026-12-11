@@ -22,13 +22,14 @@
 | Services | `POST /api/services`, `PATCH /api/services/{id}`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/probe`, `POST /api/services/{id}/scrape-prometheus` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Register, update config/metadata, toggle, manual probe, Prometheus `/metrics` scrape (also `/api/v1/services`) |
 | Dependencies | `GET /api/services/dependencies`, `GET /api/services/{id}/blast-radius` | Authenticated | Topology & BFS blast radius |
 | Dependencies | `POST /api/services/dependencies`, `DELETE /api/services/dependencies/{id}` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Manage DAG edges |
-| Incidents | `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/incidents/{id}/events` | Authenticated | List, inspect, timeline |
-| Incidents | `POST /api/incidents`, `/{id}/acknowledge`, `/{id}/assign`, `/{id}/resolve`, `/{id}/chat` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Lifecycle & war-room chat |
+| Incidents | `GET /api/incidents?status=&severity=&serviceId=&search=`, `GET /api/incidents/{id}`, `GET /{id}/events`, `GET /{id}/alerts`, `GET /{id}/notifications` | Authenticated | Filterable list, inspect, audit timeline, correlated alerts & notifications (also `/api/v1/incidents`) |
+| Incidents | `POST /api/incidents`, `/{id}/acknowledge`, `/{id}/investigate`, `/{id}/assign`, `/{id}/resolve`, `/{id}/reopen`, `/{id}/notes`, `/{id}/chat` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Validated state-machine lifecycle transitions (`OPEN`->`ACKNOWLEDGED`->`INVESTIGATING`->`RESOLVED`->`OPEN`), assignment & war-room |
+| Alerts Query (v1) | `GET /api/v1/alerts?serviceId=&status=&severity=&limit=`, `GET /api/v1/alerts/{alertId}` | Authenticated (`tenant_id` isolated) | Filterable alert list & detailed metadata/labels/incident links |
 | Webhooks | `POST /api/webhooks/alerts/{serviceKey}` | `serviceKey` | Alert ingestion + dedup |
 | GitHub | `POST /api/webhooks/github/{serviceKey}` | HMAC-SHA256 | Push & PR ingestion |
 | GitHub | `GET /api/github/activities`, `GET /api/services/{id}/github` | Authenticated | Recent repo activity |
 | Runbooks | `GET /api/runbooks`, `POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/runbooks/{id}/execute` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Runbook management & run |
-| Operations | `GET /api/analytics`, `GET /api/outbox`, `GET /api/notifications`, `POST /api/presence/heartbeat`, `GET /api/presence` | Authenticated | Metrics, outbox, presence |
+| Operations | `GET /api/analytics`, `GET /api/outbox`, `POST /api/outbox/relay`, `GET /api/outbox/dead-letters`, `POST /api/outbox/dead-letters/{id}/replay`, `GET /api/notifications`, `POST /api/presence/heartbeat`, `GET /api/presence` | Authenticated / `ADMIN` for relay & replay | Metrics, outbox, DLQ replay, presence |
 | Policies/Alerts | `POST /api/escalation-policies`, `POST /api/notification-channels` (+ `GET`, `PATCH toggle`) | `ORGANIZATION_OWNER`, `ADMIN` | Escalation & notification rules |
 | Observability | `GET /actuator/health`, `GET /actuator/prometheus`, `GET /v3/api-docs`, `GET /swagger-ui.html` | Public | Health, Prometheus, OpenAPI |
 | Teams (v1) | `GET/POST /api/v1/teams`, `GET/POST /api/v1/teams/{id}/members`, `DELETE /api/v1/teams/{id}/members/{userId}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Team & membership management |

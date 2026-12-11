@@ -104,4 +104,11 @@ public class OutboxEvent {
             this.nextRetryAt = now.plusSeconds(delaySeconds);
         }
     }
+
+    public void resetForReplay(Instant now) {
+        this.status = OutboxStatus.PENDING;
+        this.retryCount = 0;
+        this.nextRetryAt = now;
+        this.lastError = null;
+    }
 }

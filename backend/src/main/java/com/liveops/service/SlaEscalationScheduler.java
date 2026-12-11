@@ -14,7 +14,7 @@ import java.util.List;
 public class SlaEscalationScheduler {
 
     private static final List<IncidentStatus> UNRESOLVED_STATUSES =
-            List.of(IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED);
+            List.of(IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED, IncidentStatus.INVESTIGATING);
 
     private final IncidentRepository incidentRepository;
     private final IncidentService incidentService;

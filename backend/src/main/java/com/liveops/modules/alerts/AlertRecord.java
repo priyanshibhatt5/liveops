@@ -35,6 +35,9 @@ public class AlertRecord {
     @Column(nullable = false, length = 200)
     private String fingerprint;
 
+    @Column(name = "group_key", length = 200)
+    private String groupKey;
+
     @Column(nullable = false, length = 40)
     private String source;
 
@@ -129,7 +132,12 @@ public class AlertRecord {
     public UUID getIncidentId() { return incidentId; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getFingerprint() { return fingerprint; }
+    public String getGroupKey() { return groupKey; }
     public String getSource() { return source; }
+
+    public void setGroupKey(String groupKey) {
+        this.groupKey = groupKey;
+    }
     public AlertRecordStatus getStatus() { return status; }
     public IncidentSeverity getSeverity() { return severity; }
     public String getAlertName() { return alertName; }

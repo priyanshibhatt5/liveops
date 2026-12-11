@@ -62,5 +62,10 @@ class KafkaOutboxIntegrationTest {
 
         assertFalse(consumer.getReceivedPayloads().isEmpty());
         assertTrue(consumer.getReceivedPayloads().getFirst().contains("Kafka outbox verification"));
+
+        // Verify consumer duplicate message protection suppresses redelivered identical payload
+        int before = consumer.getReceivedPayloads().size();
+        consumer.onIncidentEvent(consumer.getReceivedPayloads().getFirst());
+        assertEquals(before, consumer.getReceivedPayloads().size());
     }
 }

@@ -3,9 +3,13 @@ package com.liveops.domain;
 public enum IncidentEventType {
     CREATED,
     ACKNOWLEDGED,
+    INVESTIGATION_STARTED,
     ASSIGNED,
     RESOLVED,
+    REOPENED,
     ALERT_CORRELATED,
+    SEVERITY_ESCALATED,
+    NOTE_ADDED,
     ESCALATED,
     SLA_BREACHED,
     STATUS_CHANGED,

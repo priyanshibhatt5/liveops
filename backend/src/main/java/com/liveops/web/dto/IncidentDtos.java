@@ -26,6 +26,14 @@ public final class IncidentDtos {
 
     public record ChatMessageRequest(@NotBlank @Size(max = 2000) String message) {}
 
+    public record InvestigateIncidentRequest(@Size(max = 2000) String note) {}
+
+    public record ResolveIncidentRequest(@Size(max = 2000) String resolutionNote) {}
+
+    public record ReopenIncidentRequest(@Size(max = 2000) String reason) {}
+
+    public record InvestigationNoteRequest(@NotBlank @Size(max = 2000) String note) {}
+
     public record WebhookAlertRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 4000) String description,
@@ -44,16 +52,21 @@ public final class IncidentDtos {
             IncidentStatus status,
             IncidentSource source,
             String fingerprint,
+            String groupKey,
             UUID assignedToId,
             String assignedToName,
             UUID createdById,
             int alertCount,
+            int reopenedCount,
             Instant acknowledgedAt,
+            Instant investigatingAt,
             Instant resolvedAt,
+            Instant lastReopenedAt,
             Instant ackDueAt,
             Instant resolveDueAt,
             boolean escalated,
             boolean slaBreached,
+            long version,
             Instant createdAt,
             Instant updatedAt
     ) {}

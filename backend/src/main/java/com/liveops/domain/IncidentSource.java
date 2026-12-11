@@ -5,5 +5,6 @@ public enum IncidentSource {
     WEBHOOK,
     ALERTMANAGER,
     TELEMETRY_ALERT,
+    ANOMALY_DETECTION,
     MANUAL
 }

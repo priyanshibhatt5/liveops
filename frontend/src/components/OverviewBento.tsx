@@ -70,7 +70,9 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
 
   const stats = useMemo(() => {
     const open = incidents.filter((i) => i.status === 'OPEN').length;
-    const acked = incidents.filter((i) => i.status === 'ACKNOWLEDGED').length;
+    const acked = incidents.filter(
+      (i) => i.status === 'ACKNOWLEDGED' || i.status === 'INVESTIGATING'
+    ).length;
     const resolved = incidents.filter((i) => i.status === 'RESOLVED').length;
     const critical = incidents.filter(
       (i) => i.status !== 'RESOLVED' && i.severity === 'CRITICAL'

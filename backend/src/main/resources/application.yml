@@ -55,3 +55,5 @@ liveops:
     alert-retention-days: ${LIVEOPS_ALERT_RETENTION_DAYS:30}
     anomaly-retention-days: ${LIVEOPS_ANOMALY_RETENTION_DAYS:30}
     cleanup-enabled: ${LIVEOPS_TELEMETRY_CLEANUP_ENABLED:true}
+  alerts:
+    correlation-window-minutes: ${LIVEOPS_ALERT_CORRELATION_WINDOW_MINUTES:15}

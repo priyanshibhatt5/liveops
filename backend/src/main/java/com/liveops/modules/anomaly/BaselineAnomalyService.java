@@ -1,10 +1,17 @@
 package com.liveops.modules.anomaly;
 
+import com.liveops.domain.IncidentSeverity;
+import com.liveops.domain.IncidentSource;
 import com.liveops.domain.MonitoredService;
+import com.liveops.modules.alerts.AlertRecord;
+import com.liveops.modules.alerts.AlertRecord.AlertRecordStatus;
+import com.liveops.modules.alerts.AlertRecordRepository;
 import com.liveops.modules.telemetry.MetricSample;
 import com.liveops.modules.telemetry.MetricSampleRepository;
 import com.liveops.repository.MonitoredServiceRepository;
+import com.liveops.service.IncidentService;
 import com.liveops.service.NotFoundException;
+import com.liveops.web.dto.IncidentDtos.IncidentView;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,17 +49,23 @@ public class BaselineAnomalyService {
     private final AnomalyDetectionRepository anomalyRepository;
     private final MetricSampleRepository metricRepository;
     private final MonitoredServiceRepository serviceRepository;
+    private final AlertRecordRepository alertRepository;
+    private final IncidentService incidentService;
     private final ObjectMapper objectMapper;
 
     public BaselineAnomalyService(
             AnomalyDetectionRepository anomalyRepository,
             MetricSampleRepository metricRepository,
             MonitoredServiceRepository serviceRepository,
+            AlertRecordRepository alertRepository,
+            IncidentService incidentService,
             ObjectMapper objectMapper
     ) {
         this.anomalyRepository = anomalyRepository;
         this.metricRepository = metricRepository;
         this.serviceRepository = serviceRepository;
+        this.alertRepository = alertRepository;
+        this.incidentService = incidentService;
         this.objectMapper = objectMapper;
     }
 
@@ -123,7 +136,63 @@ public class BaselineAnomalyService {
                 true,
                 observedAt != null ? observedAt : Instant.now()
         ));
+
+        if (isAnomaly) {
+            triggerAnomalyAlertAndIncident(tenantId, applicationId, serviceId, metricName, observedValue, zScore, saved);
+        }
+
         return Optional.of(toView(saved));
+    }
+
+    private void triggerAnomalyAlertAndIncident(
+            UUID tenantId,
+            UUID applicationId,
+            UUID serviceId,
+            String metricName,
+            double observedValue,
+            double zScore,
+            AnomalyDetection anomaly
+    ) {
+        IncidentSeverity severity = zScore >= 5.0 ? IncidentSeverity.CRITICAL : IncidentSeverity.HIGH;
+        String fingerprint = "anomaly:" + serviceId + ":" + metricName;
+        String groupKey = "svc:" + serviceId;
+        String title = "Anomaly detected on " + metricName + " (z=" + round4(zScore) + ")";
+        String desc = "Observed value " + round4(observedValue) + " exceeded rolling baseline (" + MODEL_VERSION + ")";
+
+        IncidentView incident = incidentService.ingestAlert(
+                tenantId,
+                serviceId,
+                title,
+                desc,
+                severity,
+                IncidentSource.ANOMALY_DETECTION,
+                fingerprint,
+                groupKey
+        );
+
+        AlertRecord alert = new AlertRecord(
+                UUID.randomUUID(),
+                tenantId,
+                applicationId,
+                serviceId,
+                incident.id(),
+                "anomaly:" + anomaly.getId(),
+                fingerprint,
+                "ANOMALY_DETECTION",
+                AlertRecordStatus.FIRING,
+                severity,
+                metricName + "_anomaly",
+                title,
+                desc,
+                "{\"metric\":\"" + metricName + "\"}",
+                anomaly.getContributingFeaturesJson(),
+                null,
+                anomaly.getDetectedAt(),
+                null,
+                Instant.now()
+        );
+        alert.setGroupKey(groupKey);
+        alertRepository.save(alert);
     }
 
     @Transactional

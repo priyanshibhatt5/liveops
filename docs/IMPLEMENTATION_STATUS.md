@@ -22,11 +22,11 @@
 | `backend/modules/organizations/` | **Implemented & Tested** | `OrganizationController` (`/api/v1/organizations/current*`: org profile, invite, role updates, member removal, last-owner guard), `OrganizationService`, `OrganizationMapper`, `Team`, `TeamMember`, `TeamService`, `TeamController` (`/api/v1/teams`) |
 | `backend/modules/applications/` | **Implemented & Tested** | `Application`, `IngestionApiKey` (SHA-256 hashed, single-display raw key, rotate, revoke), `ApiKeyAuthenticationFilter` (`X-LiveOps-Key` + revoked key 401 JSON & audit log), `ApplicationController` (`/api/v1/applications`, `/api/v1/ingestion/whoami`) |
 | `backend/modules/telemetry/` | **Implemented & Tested** | `MetricSample`, `ServiceLog`, `TelemetryService` (chunked JDBC batch, `207` partial errors, queries + metric names), `OtelAndPrometheusService` (OTLP-JSON + Prometheus text parser/scraper), `TelemetryRetentionScheduler` |
-| `backend/modules/alerts/` | **Implemented & Tested** | `AlertRecord` (`uq_alert_tenant_idempotency`), `AlertIngestionService` (Alertmanager v4 `firing`/`resolved` lifecycle, Go zero-time normalization, concurrent `REQUIRES_NEW` duplicate suppression, `IncidentService` correlation/resolution), `AlertIngestionController` |
-| `backend/modules/anomaly/` | **Implemented & Tested** | `AnomalyDetection`, `BaselineAnomalyService` (deterministic Z-score fallback requiring >= 10 baseline samples, `fallback_used=true`) |
+| `backend/modules/alerts/` | **Implemented & Tested** | `AlertRecord` (`uq_alert_tenant_idempotency`, `group_key`), `AlertIngestionService` (Alertmanager v4, API key, service webhooks), `SeverityCalculator` (tier/blast-radius/storm), `ShortLivedStateStore` (Redis TTL / in-memory), `AlertIngestionController` (`/api/v1/alerts`) |
+| `backend/modules/anomaly/` | **Implemented & Tested** | `AnomalyDetection`, `BaselineAnomalyService` (deterministic Z-score fallback requiring >= 10 samples, `fallback_used=true`, auto-triggers `ANOMALY_DETECTION` alerts & incidents) |
 | `backend/modules/audit/` | **Implemented & Tested** | Immutable `AuditLog`, `AuditService`, `AuditController` (`/api/v1/audit-logs`, `ORGANIZATION_OWNER`/`ADMIN`-only, correlation IDs) |
-| Existing `backend/{config,domain,repository,security,service,web}` | **Preserved & Active** | `ORGANIZATION_OWNER` / `ADMIN` / `ENGINEER` / `VIEWER` RBAC, `/api/v1/auth/*`, Services `V7` metadata & config (`tier`, `runtime`, `versionTag`, `prometheusScrapeUrl`), Health Prober, Dependencies, Incidents, Outbox/Kafka, SLA, GitHub HMAC, Runbooks, Analytics |
-| `frontend/` | **Active & Built** | React `18` + TypeScript + Vite (`1.PNG` dark bento UI): Auth, Onboarding, Overview, Apps & API Credentials Vault, Services & Details/Config, Topology & Blast Radius, Interactive SVG Metric Charts & Historical Filters, Incidents, Runbooks, Analytics, Teams |
+| Existing `backend/{config,domain,repository,security,service,web}` | **Preserved & Active** | RBAC, `V8` Incident state machine (`OPEN`/`ACKNOWLEDGED`/`INVESTIGATING`/`RESOLVED` + `reopen` + `@Version` + correlation windows + striped concurrency lock), `dead_letter_events` & replay, Kafka duplicate dedup, notification retries |
+| `frontend/` | **Active & Built** | React `18` + TypeScript + Vite (`1.PNG` dark bento UI): Auth, Onboarding, Overview, Apps & Credentials, Services & Details, Topology, Telemetry Charts & Filters, Alert Feed & Details, Full Incident Lifecycle UI (SLA timers, escalation, assignment, correlated alerts, notes) |
 | `ml-service/` | **Skeleton Ready** | Planned in Phase 4 |
 | `shopflow/` | **Implemented & Tested** | Standalone Python FastAPI demo (`:8095`): Order, Payment, Inventory, DB Pool, Background Worker + Prometheus `/metrics`, HTTP telemetry/log/Alertmanager shipping & 7 reversible faults |
 
@@ -41,8 +41,9 @@
 | **Sub-Prompt 2 (Auth & Multi-Tenancy)** | `ORGANIZATION_OWNER`/`ADMIN`/`ENGINEER`/`VIEWER` RBAC, `V5` `refresh_tokens` (rotation & revocation), `/api/v1/auth/*` & `/api/v1/organizations/current*`, 401 JSON entry point, `IdentityAndOrganizationTest`, frontend `AuthScreen` + 3-step `OnboardingWizard` | **Done & Verified** |
 | **Phase 3 (Current)** | `V6` telemetry/log/alert/anomaly schema (`V5` occupied by `refresh_tokens`), single & batch `X-LiveOps-Key` ingestion, Alertmanager v4 idempotent `firing`->`resolved` lifecycle, ownership checks, rate limiting, retention purge, `TelemetryAndAlertIngestionTest` | **Done & Verified** |
 | **Sub-Prompt 3 (Telemetry & ShopFlow Demo)** | `V7` service metadata & monitoring config, OTLP-JSON + Prometheus scrape, standalone FastAPI `shopflow/` (5 components + 7 reversible faults), Frontend Apps/Services/Topology/SVG Metric Charts & Filters, `INTEGRATION_GUIDE.md` | **Done & Verified** |
+| **Sub-Prompt 4 (Alert Engine & Incident Lifecycle)** | `V8` optimistic locking & `dead_letter_events`, `ShortLivedStateStore`, `SeverityCalculator`, alert grouping & correlation windows, anomaly-to-incident trigger, validated `OPEN`/`ACKNOWLEDGED`/`INVESTIGATING`/`RESOLVED`/reopen state machine, Kafka dedup, DLQ replay, `AlertsPanel` + `IncidentsPanel` | **Done & Verified** |
 | **Phase 4** | Python FastAPI ML Service (`ml-service/`): 8 `/ml/v1/*` capabilities, fault-injection dataset, `pytest` | **Next** |
-| **Phase 5** | Closed-loop Remediation approvals + verification, Incident-to-Regression Engine, Failure-Aware Deployment Gate (`V8`) | Pending |
+| **Phase 5** | Closed-loop Remediation approvals + verification, Incident-to-Regression Engine, Failure-Aware Deployment Gate (`V9`) | Pending |
 | **Phase 6** | Extended E2E scenarios & Playwright suite | Pending |
 | **Phase 7** | Frontend router/query multi-route expansion & Playwright E2E | Pending |
 
@@ -50,8 +51,8 @@
 
 ## 4. Latest Verified Build & Test Results
 
-* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 26.73s`).
+* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 27.61s`).
 * **ShopFlow FastAPI Tests (`python -m unittest discover -s tests -v`):** Passed (`Ran 4 tests in 0.338s - OK`).
-* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 14, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `02:58 min`).
-  * Passed (`13` tests): `GitHubRunbookAndNotificationsTest` (`1`), `IdentityAndOrganizationTest` (`1`), `KafkaOutboxIntegrationTest` (`1`), `LiveopsBackendApplicationTests` (`1`), `LiveopsIntegrationTest` (`1`), `OtelPrometheusAndServiceConfigTest` (`1`), `OutboxAndSlaTest` (`1`), `Phase2ModulesIntegrationTest` (`1`), `RateLimiterTest` (`2`), `StompJwtChannelInterceptorTest` (`2`), `TelemetryAndAlertIngestionTest` (`1`).
-  * Skipped locally (`1` test): `PostgresTestcontainersTest` (`disabledWithoutDocker = true` because Docker is not installed locally; runs on GitHub Actions `ubuntu-latest` CI with `V1`–`V7` verified).
+* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 15, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:31 min`).
+  * Passed (`14` tests): `AlertEngineAndLifecycleTest` (`1`), `GitHubRunbookAndNotificationsTest` (`1`), `IdentityAndOrganizationTest` (`1`), `KafkaOutboxIntegrationTest` (`1`), `LiveopsBackendApplicationTests` (`1`), `LiveopsIntegrationTest` (`1`), `OtelPrometheusAndServiceConfigTest` (`1`), `OutboxAndSlaTest` (`1`), `Phase2ModulesIntegrationTest` (`1`), `RateLimiterTest` (`2`), `StompJwtChannelInterceptorTest` (`2`), `TelemetryAndAlertIngestionTest` (`1`).
+  * Skipped locally (`1` test): `PostgresTestcontainersTest` (`disabledWithoutDocker = true` because Docker is not installed locally; runs on GitHub Actions `ubuntu-latest` CI with `V1`–`V8` verified).

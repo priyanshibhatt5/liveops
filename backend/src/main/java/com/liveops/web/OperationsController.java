@@ -75,6 +75,26 @@ public class OperationsController {
         return outboxService.listRecent(principal.tenantId());
     }
 
+    @PostMapping("/outbox/relay")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
+    public java.util.Map<String, Integer> relayNow() {
+        return java.util.Map.of("published", outboxService.relayPending());
+    }
+
+    @GetMapping("/outbox/dead-letters")
+    public List<DeadLetterEventView> deadLetters(@AuthenticationPrincipal LiveOpsPrincipal principal) {
+        return outboxService.listDeadLetters(principal.tenantId());
+    }
+
+    @PostMapping("/outbox/dead-letters/{dlqId}/replay")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
+    public DeadLetterEventView replayDeadLetter(
+            @AuthenticationPrincipal LiveOpsPrincipal principal,
+            @PathVariable UUID dlqId
+    ) {
+        return outboxService.replayDeadLetter(principal.tenantId(), dlqId);
+    }
+
     @GetMapping("/notifications")
     public List<NotificationLogView> notifications(@AuthenticationPrincipal LiveOpsPrincipal principal) {
         return policyService.listNotifications(principal.tenantId());
