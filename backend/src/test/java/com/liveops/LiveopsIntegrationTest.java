@@ -50,7 +50,7 @@ class LiveopsIntegrationTest {
                 .retrieve()
                 .body(AuthResponse.class);
         assertNotNull(tenantAAdmin);
-        assertEquals(Role.ADMIN, tenantAAdmin.user().role());
+        assertEquals(Role.ORGANIZATION_OWNER, tenantAAdmin.user().role());
 
         AuthResponse tenantBAdmin = http.post().uri("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)

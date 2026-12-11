@@ -35,7 +35,7 @@ public class RunbookController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public RunbookView create(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateRunbookRequest request
@@ -45,7 +45,7 @@ public class RunbookController {
 
     @DeleteMapping("/{runbookId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public void delete(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID runbookId
@@ -54,7 +54,7 @@ public class RunbookController {
     }
 
     @PostMapping("/{runbookId}/execute")
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public NotificationLogView execute(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID runbookId,

@@ -34,4 +34,6 @@ public class Tenant {
     public String getName() { return name; }
     public String getSlug() { return slug; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public void setName(String name) { this.name = name; }
 }

@@ -56,6 +56,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private boolean isRateLimitedPath(String uri) {
         return uri.startsWith("/api/auth/login")
                 || uri.startsWith("/api/auth/register")
+                || uri.startsWith("/api/auth/refresh")
+                || uri.startsWith("/api/v1/auth/login")
+                || uri.startsWith("/api/v1/auth/register")
+                || uri.startsWith("/api/v1/auth/refresh")
                 || uri.startsWith("/api/webhooks/")
                 || uri.startsWith("/api/v1/telemetry/");
     }

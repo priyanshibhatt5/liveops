@@ -49,7 +49,7 @@ class OutboxAndSlaTest {
         );
 
         UserView onCall = authService.createMember(principal, new CreateMemberRequest(
-                "OnCall Engineer", "oncall@cloudscale.dev", "Password123!", Role.RESPONDER
+                "OnCall Engineer", "oncall@cloudscale.dev", "Password123!", Role.ENGINEER
         ));
 
         EscalationPolicyView policy = policyService.create(principal.tenantId(), new CreateEscalationPolicyRequest(

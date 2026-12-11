@@ -26,8 +26,11 @@ import { createLiveOpsStompClient } from './ws';
 import { DependencyGraph } from './components/DependencyGraph';
 import { IncidentReplay } from './components/IncidentReplay';
 import { OverviewBento } from './components/OverviewBento';
+import { AuthScreen } from './components/AuthScreen';
+import { OnboardingWizard } from './components/OnboardingWizard';
 import type {
   AnalyticsView,
+  ApplicationView,
   AuthResponse,
   BlastRadiusView,
   EscalationPolicyView,
@@ -45,10 +48,12 @@ import type {
   RunbookView,
   ServiceDependencyView,
   ServiceView,
+  TeamView,
   UserView,
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'liveops_token';
+const REFRESH_STORAGE_KEY = 'liveops_refresh_token';
 
 function formatTime(iso: string | null): string {
   if (!iso) return '—';
@@ -71,17 +76,13 @@ export default function App() {
   const [token, setToken] = useState<string | null>(() =>
     localStorage.getItem(TOKEN_STORAGE_KEY)
   );
+  const [refreshToken, setRefreshToken] = useState<string | null>(() =>
+    localStorage.getItem(REFRESH_STORAGE_KEY)
+  );
   const [user, setUser] = useState<UserView | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Auth form state
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
-  const [orgName, setOrgName] = useState('Acme Engineering');
-  const [fullName, setFullName] = useState('Alex Rivera');
-  const [email, setEmail] = useState('alex@acme.io');
-  const [password, setPassword] = useState('Password123!');
-  const [authLoading, setAuthLoading] = useState(false);
 
   // Workspace data
   const [activeTab, setActiveTab] = useState<
@@ -149,13 +150,18 @@ export default function App() {
   const [chTarget, setChTarget] = useState('oncall@acme.io');
   const [chSeverity, setChSeverity] = useState<IncidentSeverity>('HIGH');
 
-  // Team member creation
+  // Team member & org team creation
+  const [teams, setTeams] = useState<TeamView[]>([]);
+  const [, setApplications] = useState<ApplicationView[]>([]);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamDesc, setNewTeamDesc] = useState('');
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberPassword, setMemberPassword] = useState('Password123!');
-  const [memberRole, setMemberRole] = useState<Role>('RESPONDER');
+  const [memberRole, setMemberRole] = useState<Role>('ENGINEER');
 
-  const canMutate = user?.role === 'ADMIN' || user?.role === 'RESPONDER';
+  const canAdmin = user?.role === 'ORGANIZATION_OWNER' || user?.role === 'ADMIN';
+  const canMutate = canAdmin || user?.role === 'ENGINEER';
 
   const loadWorkspace = useCallback(async (jwt: string) => {
     try {
@@ -173,6 +179,8 @@ export default function App() {
         rbs,
         chs,
         nLogs,
+        orgTeams,
+        apps,
       ] = await Promise.all([
         api.me(jwt),
         api.listServices(jwt),
@@ -187,6 +195,8 @@ export default function App() {
         api.listRunbooks(jwt),
         api.listNotificationChannels(jwt),
         api.listNotifications(jwt),
+        api.listTeams(jwt),
+        api.listApplications(jwt),
       ]);
       setUser(me);
       setServices(svcs);
@@ -201,10 +211,28 @@ export default function App() {
       setRunbooks(rbs);
       setChannels(chs);
       setNotificationLogs(nLogs);
+      setTeams(orgTeams);
+      setApplications(apps);
       setSelectedIncidentId((prev) => prev ?? incs[0]?.id ?? null);
     } catch (err) {
+      const storedRefresh = localStorage.getItem(REFRESH_STORAGE_KEY);
+      if (storedRefresh) {
+        try {
+          const refreshed = await api.refresh(storedRefresh);
+          localStorage.setItem(TOKEN_STORAGE_KEY, refreshed.token);
+          localStorage.setItem(REFRESH_STORAGE_KEY, refreshed.refreshToken);
+          setToken(refreshed.token);
+          setRefreshToken(refreshed.refreshToken);
+          setUser(refreshed.user);
+          return;
+        } catch {
+          // refresh token invalid/expired; fall through to logout
+        }
+      }
       localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(REFRESH_STORAGE_KEY);
       setToken(null);
+      setRefreshToken(null);
       setUser(null);
       setError(err instanceof Error ? err.message : 'Session expired');
     }
@@ -300,38 +328,32 @@ export default function App() {
     };
   }, [token, user?.tenantId, selectedIncidentId, refreshOpsPanels]);
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAuthenticated = (resp: AuthResponse, isNewRegistration: boolean) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, resp.token);
+    localStorage.setItem(REFRESH_STORAGE_KEY, resp.refreshToken);
+    setToken(resp.token);
+    setRefreshToken(resp.refreshToken);
+    setUser(resp.user);
     setError(null);
-    setAuthLoading(true);
-    try {
-      const resp: AuthResponse =
-        authMode === 'register'
-          ? await api.register({
-              organizationName: orgName,
-              fullName,
-              email,
-              password,
-            })
-          : await api.login({ email, password });
-
-      localStorage.setItem(TOKEN_STORAGE_KEY, resp.token);
-      setToken(resp.token);
-      setUser(resp.user);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
-    } finally {
-      setAuthLoading(false);
-    }
+    setShowOnboarding(isNewRegistration);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await api.logout(refreshToken);
+    } catch {
+      // clear local session regardless
+    }
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(REFRESH_STORAGE_KEY);
     setToken(null);
+    setRefreshToken(null);
     setUser(null);
+    setShowOnboarding(false);
     setIncidents([]);
     setServices([]);
     setMembers([]);
+    setTeams([]);
     setSelectedIncidentId(null);
   };
 
@@ -568,92 +590,26 @@ export default function App() {
 
   if (!token || !user) {
     return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <div className="brand-row">
-            <span className="brand-dot" />
-            <span>LiveOps</span>
-            <span className="muted" style={{ fontWeight: 500 }}>
-              Real-Time Incident Platform
-            </span>
-          </div>
+      <AuthScreen
+        initialError={error}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
 
-          <div className="tabs">
-            <button
-              type="button"
-              className={`tab-btn ${authMode === 'register' ? 'active' : ''}`}
-              onClick={() => setAuthMode('register')}
-            >
-              Create Workspace
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${authMode === 'login' ? 'active' : ''}`}
-              onClick={() => setAuthMode('login')}
-            >
-              Sign In
-            </button>
-          </div>
-
-          {error && <div className="error-banner" style={{ marginBottom: 14 }}>{error}</div>}
-
-          <form onSubmit={handleAuthSubmit}>
-            {authMode === 'register' && (
-              <>
-                <div className="field">
-                  <label>Organization Name</label>
-                  <input
-                    className="input"
-                    required
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label>Your Full Name</label>
-                  <input
-                    className="input"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="field">
-              <label>Work Email</label>
-              <input
-                className="input"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label>Password (min 8 chars)</label>
-              <input
-                className="input"
-                type="password"
-                minLength={8}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-
-            <button className="btn" style={{ width: '100%' }} disabled={authLoading}>
-              {authLoading
-                ? 'Connecting...'
-                : authMode === 'register'
-                ? 'Launch Tenant Workspace'
-                : 'Sign In to LiveOps'}
-            </button>
-          </form>
-        </div>
-      </div>
+  if (showOnboarding) {
+    return (
+      <OnboardingWizard
+        token={token}
+        user={user}
+        onTeamCreated={(team) => setTeams((prev) => [...prev, team])}
+        onAppCreated={(app) => setApplications((prev) => [app, ...prev])}
+        onMemberInvited={(member) => setMembers((prev) => [...prev, member])}
+        onFinish={() => {
+          setShowOnboarding(false);
+          setActiveTab('overview');
+        }}
+      />
     );
   }
 
@@ -1322,7 +1278,7 @@ export default function App() {
                 </h2>
               </div>
 
-              {user.role === 'ADMIN' && (
+              {canAdmin && (
                 <form className="inline-form" onSubmit={handleCreatePolicy}>
                   <input
                     className="input"
@@ -1391,7 +1347,7 @@ export default function App() {
                           {p.escalateToName ? ` · Target: ${p.escalateToName}` : ''}
                         </div>
                       </div>
-                      {user.role === 'ADMIN' && (
+                      {canAdmin && (
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -1602,7 +1558,7 @@ export default function App() {
                 </h2>
               </div>
 
-              {user.role === 'ADMIN' && (
+              {canAdmin && (
                 <form className="inline-form" onSubmit={handleCreateChannel}>
                   <input
                     className="input"
@@ -1654,7 +1610,7 @@ export default function App() {
                       <span className={`badge sev-${ch.minSeverity}`}>{ch.minSeverity}+</span>
                       <div className="muted mono">{ch.target}</div>
                     </div>
-                    {user.role === 'ADMIN' && (
+                    {canAdmin && (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -1782,72 +1738,199 @@ export default function App() {
         )}
 
         {activeTab === 'team' && (
-          <section className="card">
-            <div className="card-header">
-              <h2 className="card-title">
-                <Users size={17} /> Organization Team, RBAC & Live Presence
-              </h2>
+          <section className="workspace-grid">
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <Users size={17} /> Organization Members, Roles &amp; Presence
+                </h2>
+                {canAdmin && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowOnboarding(true)}
+                  >
+                    Onboarding Setup
+                  </button>
+                )}
+              </div>
+
+              {canAdmin && (
+                <form className="inline-form" onSubmit={handleCreateMember}>
+                  <input
+                    className="input"
+                    placeholder="Full name"
+                    required
+                    value={memberName}
+                    onChange={(e) => setMemberName(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    type="email"
+                    placeholder="Email"
+                    required
+                    value={memberEmail}
+                    onChange={(e) => setMemberEmail(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    type="password"
+                    minLength={8}
+                    placeholder="Temp password"
+                    required
+                    value={memberPassword}
+                    onChange={(e) => setMemberPassword(e.target.value)}
+                  />
+                  <select
+                    className="select"
+                    value={memberRole}
+                    onChange={(e) => setMemberRole(e.target.value as Role)}
+                  >
+                    <option value="ENGINEER">ENGINEER</option>
+                    <option value="VIEWER">VIEWER</option>
+                    <option value="ADMIN">ADMIN</option>
+                    {user.role === 'ORGANIZATION_OWNER' && (
+                      <option value="ORGANIZATION_OWNER">ORGANIZATION_OWNER</option>
+                    )}
+                  </select>
+                  <button className="btn btn-sm" type="submit">
+                    <Plus size={14} /> Invite Member
+                  </button>
+                </form>
+              )}
+
+              <div className="list">
+                {members.map((m) => {
+                  const isOnline = onlineResponders.some((o) => o.userId === m.id);
+                  return (
+                    <div key={m.id} className="event-row row-between">
+                      <div>
+                        <strong>{m.fullName}</strong>{' '}
+                        <span className="muted">{m.email}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <span className={`pill ${isOnline ? 'pill-live' : ''}`}>
+                          {isOnline ? 'ONLINE' : 'OFFLINE'}
+                        </span>
+                        {canAdmin && m.id !== user.id ? (
+                          <select
+                            className="select"
+                            style={{ width: 'auto', padding: '4px 10px', fontSize: '0.76rem' }}
+                            value={m.role}
+                            onChange={async (e) => {
+                              if (!token) return;
+                              setError(null);
+                              try {
+                                const updated = await api.updateMemberRole(
+                                  token,
+                                  m.id,
+                                  e.target.value as Role
+                                );
+                                setMembers((prev) =>
+                                  prev.map((item) =>
+                                    item.id === m.id ? { ...item, role: updated.role } : item
+                                  )
+                                );
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Role update failed');
+                              }
+                            }}
+                          >
+                            <option value="VIEWER">VIEWER</option>
+                            <option value="ENGINEER">ENGINEER</option>
+                            <option value="ADMIN">ADMIN</option>
+                            <option value="ORGANIZATION_OWNER">ORGANIZATION_OWNER</option>
+                          </select>
+                        ) : (
+                          <span className="pill">{m.role}</span>
+                        )}
+                        {canAdmin && m.id !== user.id && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            title="Remove member"
+                            onClick={async () => {
+                              if (!token) return;
+                              setError(null);
+                              try {
+                                await api.removeMember(token, m.id);
+                                setMembers((prev) => prev.filter((item) => item.id !== m.id));
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Failed to remove member');
+                              }
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            {user.role === 'ADMIN' && (
-              <form className="inline-form" onSubmit={handleCreateMember}>
-                <input
-                  className="input"
-                  placeholder="Full name"
-                  required
-                  value={memberName}
-                  onChange={(e) => setMemberName(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="email"
-                  placeholder="Email"
-                  required
-                  value={memberEmail}
-                  onChange={(e) => setMemberEmail(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="password"
-                  minLength={8}
-                  placeholder="Temp password"
-                  required
-                  value={memberPassword}
-                  onChange={(e) => setMemberPassword(e.target.value)}
-                />
-                <select
-                  className="select"
-                  value={memberRole}
-                  onChange={(e) => setMemberRole(e.target.value as Role)}
-                >
-                  <option value="RESPONDER">RESPONDER</option>
-                  <option value="VIEWER">VIEWER</option>
-                  <option value="ADMIN">ADMIN</option>
-                </select>
-                <button className="btn btn-sm" type="submit">
-                  <Plus size={14} /> Add Member
-                </button>
-              </form>
-            )}
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <Shield size={17} /> Engineering Teams
+                </h2>
+              </div>
 
-            <div className="list">
-              {members.map((m) => {
-                const isOnline = onlineResponders.some((o) => o.userId === m.id);
-                return (
-                  <div key={m.id} className="event-row row-between">
-                    <div>
-                      <strong>{m.fullName}</strong>{' '}
-                      <span className="muted">{m.email}</span>
+              {canAdmin && (
+                <form
+                  className="inline-form"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!token || !newTeamName.trim()) return;
+                    setError(null);
+                    try {
+                      const created = await api.createTeam(token, {
+                        name: newTeamName.trim(),
+                        description: newTeamDesc.trim() || undefined,
+                      });
+                      setTeams((prev) => [...prev, created]);
+                      setNewTeamName('');
+                      setNewTeamDesc('');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to create team');
+                    }
+                  }}
+                >
+                  <input
+                    className="input"
+                    placeholder="Team name"
+                    required
+                    value={newTeamName}
+                    onChange={(e) => setNewTeamName(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder="Description"
+                    value={newTeamDesc}
+                    onChange={(e) => setNewTeamDesc(e.target.value)}
+                  />
+                  <button className="btn btn-sm" type="submit">
+                    <Plus size={14} /> Create Team
+                  </button>
+                </form>
+              )}
+
+              <div className="list">
+                {teams.length === 0 ? (
+                  <div className="muted">No teams created yet.</div>
+                ) : (
+                  teams.map((t) => (
+                    <div key={t.id} className="event-row row-between">
+                      <div>
+                        <strong>{t.name}</strong>
+                        {t.description && <div className="muted">{t.description}</div>}
+                      </div>
+                      <span className="pill">{t.memberCount} members</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <span className={`pill ${isOnline ? 'pill-live' : ''}`}>
-                        {isOnline ? 'ONLINE' : 'OFFLINE'}
-                      </span>
-                      <span className="pill">{m.role}</span>
-                    </div>
-                  </div>
-                );
-              })}
+                  ))
+                )}
+              </div>
             </div>
           </section>
         )}

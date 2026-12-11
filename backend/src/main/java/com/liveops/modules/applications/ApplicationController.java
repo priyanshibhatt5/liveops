@@ -37,7 +37,7 @@ public class ApplicationController {
 
     @PostMapping("/applications")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public ApplicationView create(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateApplicationRequest request
@@ -63,7 +63,7 @@ public class ApplicationController {
 
     @PostMapping("/applications/{appId}/api-keys")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public CreatedApiKeyView createKey(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID appId,
@@ -73,7 +73,7 @@ public class ApplicationController {
     }
 
     @PostMapping("/applications/{appId}/api-keys/{keyId}/rotate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public CreatedApiKeyView rotateKey(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID appId,
@@ -84,7 +84,7 @@ public class ApplicationController {
 
     @DeleteMapping("/applications/{appId}/api-keys/{keyId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public void revokeKey(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID appId,

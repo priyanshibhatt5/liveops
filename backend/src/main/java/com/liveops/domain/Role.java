@@ -1,7 +1,8 @@
 package com.liveops.domain;
 
 public enum Role {
+    ORGANIZATION_OWNER,
     ADMIN,
-    RESPONDER,
+    ENGINEER,
     VIEWER
 }

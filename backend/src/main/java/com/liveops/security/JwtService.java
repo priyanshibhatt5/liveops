@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 
@@ -25,8 +26,12 @@ public class JwtService {
     }
 
     public String generateToken(LiveOpsPrincipal principal) {
+        return generateToken(principal, expirationMs);
+    }
+
+    public String generateToken(LiveOpsPrincipal principal, long customExpirationMs) {
         Date now = new Date();
-        Date expiry = new Date(now.getTime() + expirationMs);
+        Date expiry = new Date(now.getTime() + customExpirationMs);
         return Jwts.builder()
                 .subject(principal.userId().toString())
                 .claim("tenantId", principal.tenantId().toString())
@@ -37,6 +42,10 @@ public class JwtService {
                 .expiration(expiry)
                 .signWith(signingKey)
                 .compact();
+    }
+
+    public Instant computeExpiryInstant() {
+        return Instant.now().plusMillis(expirationMs);
     }
 
     public LiveOpsPrincipal parseToken(String token) {

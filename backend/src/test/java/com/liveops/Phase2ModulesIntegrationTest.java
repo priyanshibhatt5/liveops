@@ -66,11 +66,11 @@ class Phase2ModulesIntegrationTest {
                 .body(AuthResponse.class);
         assertNotNull(tenantB);
 
-        // Add RESPONDER to Tenant A
+        // Add ENGINEER to Tenant A
         UserView responder = http.post().uri("/api/auth/members")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantA.token())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new CreateMemberRequest("Ria Responder", "ria@alpha.io", "Password123!", Role.RESPONDER))
+                .body(new CreateMemberRequest("Ria Engineer", "ria@alpha.io", "Password123!", Role.ENGINEER))
                 .retrieve()
                 .body(UserView.class);
         assertNotNull(responder);

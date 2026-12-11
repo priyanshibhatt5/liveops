@@ -52,7 +52,7 @@ class GitHubRunbookAndNotificationsTest {
                 .retrieve()
                 .body(AuthResponse.class);
         assertNotNull(auth);
-        assertEquals(Role.ADMIN, auth.user().role());
+        assertEquals(Role.ORGANIZATION_OWNER, auth.user().role());
 
         // 1. Register service with GitHub repo + webhook secret
         ServiceView svc = http.post().uri("/api/services")

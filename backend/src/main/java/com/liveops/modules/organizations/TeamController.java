@@ -28,7 +28,7 @@ public class TeamController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public TeamView create(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateTeamRequest request
@@ -46,7 +46,7 @@ public class TeamController {
 
     @PostMapping("/{teamId}/members")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public TeamMemberView addMember(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID teamId,
@@ -57,7 +57,7 @@ public class TeamController {
 
     @DeleteMapping("/{teamId}/members/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public void removeMember(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID teamId,

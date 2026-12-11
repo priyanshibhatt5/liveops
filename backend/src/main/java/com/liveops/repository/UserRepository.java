@@ -1,5 +1,6 @@
 package com.liveops.repository;
 
+import com.liveops.domain.Role;
 import com.liveops.domain.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -12,4 +13,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByEmailIgnoreCase(String email);
     List<User> findByTenantIdOrderByFullNameAsc(UUID tenantId);
     Optional<User> findByIdAndTenantId(UUID id, UUID tenantId);
+    long countByTenantId(UUID tenantId);
+    long countByTenantIdAndRole(UUID tenantId, Role role);
 }

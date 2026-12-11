@@ -1,7 +1,9 @@
 import type {
   AnalyticsView,
+  ApplicationView,
   AuthResponse,
   BlastRadiusView,
+  CreatedApiKeyView,
   EscalationPolicyView,
   GitHubActivityView,
   HealthCheckLogView,
@@ -17,6 +19,7 @@ import type {
   RunbookView,
   ServiceDependencyView,
   ServiceView,
+  TeamView,
   UserView,
 } from './types';
 
@@ -57,18 +60,30 @@ export const api = {
     email: string;
     password: string;
   }) =>
-    request<AuthResponse>('/api/auth/register', {
+    request<AuthResponse>('/api/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
   login: (body: { email: string; password: string }) =>
-    request<AuthResponse>('/api/auth/login', {
+    request<AuthResponse>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
-  me: (token: string) => request<UserView>('/api/auth/me', {}, token),
+  refresh: (refreshToken: string) =>
+    request<AuthResponse>('/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    }),
+
+  logout: (refreshToken: string | null) =>
+    request<void>('/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    }),
+
+  me: (token: string) => request<UserView>('/api/v1/auth/me', {}, token),
 
   members: (token: string) => request<UserView[]>('/api/auth/members', {}, token),
 
@@ -77,8 +92,56 @@ export const api = {
     body: { fullName: string; email: string; password: string; role: Role }
   ) =>
     request<UserView>(
-      '/api/auth/members',
+      '/api/v1/organizations/current/members',
       { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  updateMemberRole: (token: string, userId: string, role: Role) =>
+    request<{ id: string; role: Role }>(
+      `/api/v1/organizations/current/members/${userId}/role`,
+      { method: 'PATCH', body: JSON.stringify({ role }) },
+      token
+    ),
+
+  removeMember: (token: string, userId: string) =>
+    request<void>(
+      `/api/v1/organizations/current/members/${userId}`,
+      { method: 'DELETE' },
+      token
+    ),
+
+  listTeams: (token: string) => request<TeamView[]>('/api/v1/teams', {}, token),
+
+  createTeam: (token: string, body: { name: string; description?: string }) =>
+    request<TeamView>(
+      '/api/v1/teams',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  listApplications: (token: string) =>
+    request<ApplicationView[]>('/api/v1/applications', {}, token),
+
+  createApplication: (
+    token: string,
+    body: {
+      name: string;
+      environment?: string;
+      repoUrl?: string;
+      ownerTeamId?: string | null;
+    }
+  ) =>
+    request<ApplicationView>(
+      '/api/v1/applications',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  createApiKey: (token: string, appId: string, name: string) =>
+    request<CreatedApiKeyView>(
+      `/api/v1/applications/${appId}/api-keys`,
+      { method: 'POST', body: JSON.stringify({ name }) },
       token
     ),
 

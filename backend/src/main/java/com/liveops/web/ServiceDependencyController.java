@@ -29,7 +29,7 @@ public class ServiceDependencyController {
 
     @PostMapping("/dependencies")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public ServiceDependencyView create(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateDependencyRequest request
@@ -39,7 +39,7 @@ public class ServiceDependencyController {
 
     @DeleteMapping("/dependencies/{dependencyId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public void delete(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID dependencyId

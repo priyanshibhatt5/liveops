@@ -29,7 +29,7 @@ public class ServiceController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public ServiceView create(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateServiceRequest request
@@ -46,7 +46,7 @@ public class ServiceController {
     }
 
     @PatchMapping("/{serviceId}/toggle")
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public ServiceView toggle(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID serviceId,
@@ -56,7 +56,7 @@ public class ServiceController {
     }
 
     @PostMapping("/{serviceId}/probe")
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public ServiceView probeNow(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID serviceId

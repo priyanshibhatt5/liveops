@@ -1,4 +1,4 @@
-export type Role = 'ADMIN' | 'RESPONDER' | 'VIEWER';
+export type Role = 'ORGANIZATION_OWNER' | 'ADMIN' | 'ENGINEER' | 'VIEWER';
 export type ServiceHealthStatus = 'UNKNOWN' | 'HEALTHY' | 'DEGRADED' | 'DOWN';
 export type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
 export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -26,7 +26,40 @@ export interface UserView {
 
 export interface AuthResponse {
   token: string;
+  refreshToken: string;
+  expiresAt: string;
   user: UserView;
+}
+
+export interface TeamView {
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface ApplicationView {
+  id: string;
+  name: string;
+  slug: string;
+  environment: string;
+  repoUrl: string | null;
+  ownerTeamId: string | null;
+  ownerTeamName: string | null;
+  createdAt: string;
+}
+
+export interface CreatedApiKeyView {
+  metadata: {
+    id: string;
+    applicationId: string;
+    name: string;
+    keyPrefix: string;
+    active: boolean;
+    createdAt: string;
+  };
+  rawKey: string;
 }
 
 export interface ServiceView {

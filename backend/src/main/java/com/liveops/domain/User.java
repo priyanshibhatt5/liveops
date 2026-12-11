@@ -50,4 +50,6 @@ public class User {
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public void setRole(Role role) { this.role = role; }
 }

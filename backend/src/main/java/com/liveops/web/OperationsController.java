@@ -52,7 +52,7 @@ public class OperationsController {
 
     @PostMapping("/escalation-policies")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public EscalationPolicyView createPolicy(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateEscalationPolicyRequest request
@@ -61,7 +61,7 @@ public class OperationsController {
     }
 
     @PatchMapping("/escalation-policies/{policyId}/toggle")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public EscalationPolicyView togglePolicy(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID policyId,
@@ -87,7 +87,7 @@ public class OperationsController {
 
     @PostMapping("/notification-channels")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public NotificationChannelView createChannel(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateNotificationChannelRequest request
@@ -96,7 +96,7 @@ public class OperationsController {
     }
 
     @PatchMapping("/notification-channels/{channelId}/toggle")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public NotificationChannelView toggleChannel(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID channelId,

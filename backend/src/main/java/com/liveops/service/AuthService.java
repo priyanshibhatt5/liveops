@@ -4,11 +4,14 @@ import com.liveops.domain.Role;
 import com.liveops.domain.Tenant;
 import com.liveops.domain.User;
 import com.liveops.modules.audit.AuditService;
+import com.liveops.modules.identity.IdentityMapper;
+import com.liveops.modules.identity.RefreshTokenService;
 import com.liveops.repository.TenantRepository;
 import com.liveops.repository.UserRepository;
 import com.liveops.security.JwtService;
 import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.web.dto.AuthDtos.*;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +28,8 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
+    private final IdentityMapper identityMapper;
     private final AuditService auditService;
 
     public AuthService(
@@ -32,12 +37,16 @@ public class AuthService {
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
+            RefreshTokenService refreshTokenService,
+            IdentityMapper identityMapper,
             AuditService auditService
     ) {
         this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
+        this.identityMapper = identityMapper;
         this.auditService = auditService;
     }
 
@@ -59,30 +68,31 @@ public class AuthService {
         Tenant tenant = new Tenant(UUID.randomUUID(), request.organizationName().trim(), slug, now);
         tenantRepository.save(tenant);
 
-        User admin = new User(
+        User owner = new User(
                 UUID.randomUUID(),
                 tenant.getId(),
                 normalizedEmail,
                 request.fullName().trim(),
                 passwordEncoder.encode(request.password()),
-                Role.ADMIN,
+                Role.ORGANIZATION_OWNER,
                 now
         );
-        userRepository.save(admin);
+        userRepository.save(owner);
         auditService.record(
                 tenant.getId(),
-                admin.getId(),
-                admin.getEmail(),
+                owner.getId(),
+                owner.getEmail(),
                 "ORG_REGISTERED",
                 "TENANT",
                 tenant.getId().toString(),
                 "Registered organization '" + tenant.getName() + "'"
         );
 
-        return buildAuthResponse(admin, tenant);
+        String refreshToken = refreshTokenService.issue(tenant.getId(), owner.getId());
+        return buildAuthResponse(owner, tenant, refreshToken);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmailIgnoreCase(request.email().trim())
                 .orElseThrow(() -> new BadRequestException("Invalid email or password"));
@@ -103,7 +113,35 @@ public class AuthService {
                 user.getId().toString(),
                 "User authenticated"
         );
-        return buildAuthResponse(user, tenant);
+        String refreshToken = refreshTokenService.issue(tenant.getId(), user.getId());
+        return buildAuthResponse(user, tenant, refreshToken);
+    }
+
+    @Transactional
+    public AuthResponse refresh(RefreshTokenRequest request) {
+        var rotated = refreshTokenService.rotate(request.refreshToken());
+        User user = userRepository.findByIdAndTenantId(rotated.userId(), rotated.tenantId())
+                .orElseThrow(() -> new NotFoundException("User not found"));
+        Tenant tenant = tenantRepository.findById(rotated.tenantId())
+                .orElseThrow(() -> new NotFoundException("Tenant not found"));
+
+        auditService.record(
+                tenant.getId(),
+                user.getId(),
+                user.getEmail(),
+                "TOKEN_REFRESHED",
+                "USER",
+                user.getId().toString(),
+                "Rotated refresh token"
+        );
+        return buildAuthResponse(user, tenant, rotated.newRawToken());
+    }
+
+    @Transactional
+    public void logout(LogoutRequest request) {
+        if (request != null && request.refreshToken() != null) {
+            refreshTokenService.revokeIfPresent(request.refreshToken());
+        }
     }
 
     @Transactional(readOnly = true)
@@ -112,7 +150,7 @@ public class AuthService {
                 .orElseThrow(() -> new NotFoundException("User not found"));
         Tenant tenant = tenantRepository.findById(principal.tenantId())
                 .orElseThrow(() -> new NotFoundException("Tenant not found"));
-        return toUserView(user, tenant);
+        return identityMapper.toUserView(user, tenant);
     }
 
     @Transactional
@@ -122,10 +160,14 @@ public class AuthService {
             throw new ConflictException("An account with this email already exists");
         }
 
+        Role role = request.role() != null ? request.role() : Role.ENGINEER;
+        if ((role == Role.ORGANIZATION_OWNER || role == Role.ADMIN) && actor.role() != Role.ORGANIZATION_OWNER) {
+            throw new AccessDeniedException("Only organization owner can invite owner or admin users");
+        }
+
         Tenant tenant = tenantRepository.findById(actor.tenantId())
                 .orElseThrow(() -> new NotFoundException("Tenant not found"));
 
-        Role role = request.role() != null ? request.role() : Role.RESPONDER;
         User user = new User(
                 UUID.randomUUID(),
                 actor.tenantId(),
@@ -145,7 +187,7 @@ public class AuthService {
                 user.getId().toString(),
                 "Created member " + user.getEmail() + " with role " + role
         );
-        return toUserView(user, tenant);
+        return identityMapper.toUserView(user, tenant);
     }
 
     @Transactional(readOnly = true)
@@ -154,31 +196,18 @@ public class AuthService {
                 .orElseThrow(() -> new NotFoundException("Tenant not found"));
         return userRepository.findByTenantIdOrderByFullNameAsc(tenantId)
                 .stream()
-                .map(u -> toUserView(u, tenant))
+                .map(u -> identityMapper.toUserView(u, tenant))
                 .toList();
     }
 
-    private AuthResponse buildAuthResponse(User user, Tenant tenant) {
-        LiveOpsPrincipal principal = new LiveOpsPrincipal(
-                user.getId(),
-                tenant.getId(),
-                user.getEmail(),
-                user.getFullName(),
-                user.getRole()
-        );
+    private AuthResponse buildAuthResponse(User user, Tenant tenant, String refreshToken) {
+        LiveOpsPrincipal principal = identityMapper.toPrincipal(user);
         String token = jwtService.generateToken(principal);
-        return new AuthResponse(token, toUserView(user, tenant));
-    }
-
-    private UserView toUserView(User user, Tenant tenant) {
-        return new UserView(
-                user.getId(),
-                tenant.getId(),
-                tenant.getName(),
-                tenant.getSlug(),
-                user.getEmail(),
-                user.getFullName(),
-                user.getRole()
+        return new AuthResponse(
+                token,
+                refreshToken,
+                jwtService.computeExpiryInstant(),
+                identityMapper.toUserView(user, tenant)
         );
     }
 

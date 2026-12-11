@@ -14,27 +14,28 @@
 
 | Group | Method & Path | Auth / Role | Purpose |
 |---|---|---|---|
-| Auth | `POST /api/auth/register`, `POST /api/auth/login` | Public | Register org+admin / login |
-| Auth | `GET /api/auth/me`, `GET /api/auth/members` | Authenticated | Current user & org members |
-| Auth | `POST /api/auth/members` | `ADMIN` | Create org user |
+| Auth (v1 & legacy) | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` | Public (rate-limited) | Register org+`ORGANIZATION_OWNER`, login, rotate refresh token, revoke refresh token (also mapped at `/api/auth/*`) |
+| Auth (v1 & legacy) | `GET /api/v1/auth/me`, `GET /api/v1/auth/members`, `POST /api/v1/auth/members` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Current user profile, member directory, invite/create user |
+| Organizations (v1) | `GET/PATCH /api/v1/organizations/current` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Read or rename authenticated organization (`principal.tenantId()`) |
+| Org Members (v1) | `GET/POST /api/v1/organizations/current/members`, `PATCH .../members/{userId}/role`, `DELETE .../members/{userId}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Invite members, update roles (with last-owner guard & owner-only privileged changes), remove members |
 | Services | `GET /api/services`, `GET /api/services/{id}/checks` | Authenticated | List services & probe history |
-| Services | `POST /api/services`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/probe` | `ADMIN`, `RESPONDER` | Register, toggle, manual probe |
+| Services | `POST /api/services`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/probe` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Register, toggle, manual probe |
 | Dependencies | `GET /api/services/dependencies`, `GET /api/services/{id}/blast-radius` | Authenticated | Topology & BFS blast radius |
-| Dependencies | `POST /api/services/dependencies`, `DELETE /api/services/dependencies/{id}` | `ADMIN`, `RESPONDER` | Manage DAG edges |
+| Dependencies | `POST /api/services/dependencies`, `DELETE /api/services/dependencies/{id}` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Manage DAG edges |
 | Incidents | `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/incidents/{id}/events` | Authenticated | List, inspect, timeline |
-| Incidents | `POST /api/incidents`, `/{id}/acknowledge`, `/{id}/assign`, `/{id}/resolve`, `/{id}/chat` | `ADMIN`, `RESPONDER` | Lifecycle & war-room chat |
+| Incidents | `POST /api/incidents`, `/{id}/acknowledge`, `/{id}/assign`, `/{id}/resolve`, `/{id}/chat` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Lifecycle & war-room chat |
 | Webhooks | `POST /api/webhooks/alerts/{serviceKey}` | `serviceKey` | Alert ingestion + dedup |
 | GitHub | `POST /api/webhooks/github/{serviceKey}` | HMAC-SHA256 | Push & PR ingestion |
 | GitHub | `GET /api/github/activities`, `GET /api/services/{id}/github` | Authenticated | Recent repo activity |
-| Runbooks | `GET /api/runbooks`, `POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/runbooks/{id}/execute` | `ADMIN`, `RESPONDER` | Runbook management & run |
+| Runbooks | `GET /api/runbooks`, `POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/runbooks/{id}/execute` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Runbook management & run |
 | Operations | `GET /api/analytics`, `GET /api/outbox`, `GET /api/notifications`, `POST /api/presence/heartbeat`, `GET /api/presence` | Authenticated | Metrics, outbox, presence |
-| Policies/Alerts | `POST /api/escalation-policies`, `POST /api/notification-channels` (+ `GET`, `PATCH toggle`) | `ADMIN` | Escalation & notification rules |
+| Policies/Alerts | `POST /api/escalation-policies`, `POST /api/notification-channels` (+ `GET`, `PATCH toggle`) | `ORGANIZATION_OWNER`, `ADMIN` | Escalation & notification rules |
 | Observability | `GET /actuator/health`, `GET /actuator/prometheus`, `GET /v3/api-docs`, `GET /swagger-ui.html` | Public | Health, Prometheus, OpenAPI |
-| Teams (v1) | `GET/POST /api/v1/teams`, `GET/POST /api/v1/teams/{id}/members`, `DELETE /api/v1/teams/{id}/members/{userId}` | Authenticated / `ADMIN` | Team & membership management |
-| Apps & Keys (v1) | `GET/POST /api/v1/applications`, `GET /api/v1/applications/{id}` | Authenticated / `ADMIN`, `RESPONDER` | Application registration |
-| API Keys (v1) | `GET/POST /api/v1/applications/{id}/api-keys`, `POST .../rotate`, `DELETE .../{keyId}` | Authenticated / `ADMIN` | SHA-256 key issue, rotate, revoke |
+| Teams (v1) | `GET/POST /api/v1/teams`, `GET/POST /api/v1/teams/{id}/members`, `DELETE /api/v1/teams/{id}/members/{userId}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | Team & membership management |
+| Apps & Keys (v1) | `GET/POST /api/v1/applications`, `GET /api/v1/applications/{id}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Application registration |
+| API Keys (v1) | `GET/POST /api/v1/applications/{id}/api-keys`, `POST .../rotate`, `DELETE .../{keyId}` | Authenticated / `ORGANIZATION_OWNER`, `ADMIN` | SHA-256 key issue, rotate, revoke |
 | Ingestion Auth | `GET /api/v1/ingestion/whoami` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Verify application API key |
-| Audit Logs (v1) | `GET /api/v1/audit-logs?action=&page=0&size=50` | `ADMIN` | Paginated tenant audit trail |
+| Audit Logs (v1) | `GET /api/v1/audit-logs?action=&page=0&size=50` | `ORGANIZATION_OWNER`, `ADMIN` | Paginated tenant audit trail |
 
 ---
 

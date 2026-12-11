@@ -41,7 +41,7 @@ public class IncidentController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentView create(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateIncidentRequest request
@@ -50,7 +50,7 @@ public class IncidentController {
     }
 
     @PostMapping("/{incidentId}/acknowledge")
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentView acknowledge(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID incidentId
@@ -59,7 +59,7 @@ public class IncidentController {
     }
 
     @PostMapping("/{incidentId}/assign")
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentView assign(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID incidentId,
@@ -69,7 +69,7 @@ public class IncidentController {
     }
 
     @PostMapping("/{incidentId}/resolve")
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentView resolve(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID incidentId
@@ -87,7 +87,7 @@ public class IncidentController {
 
     @PostMapping("/{incidentId}/chat")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'RESPONDER')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN', 'ENGINEER')")
     public IncidentEventView chat(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @PathVariable UUID incidentId,

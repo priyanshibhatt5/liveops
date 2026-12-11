@@ -21,7 +21,7 @@ public class AuditController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public Page<AuditLogView> list(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @RequestParam(required = false) String action,

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/auth")
+@RequestMapping({"/api/auth", "/api/v1/auth"})
 public class AuthController {
 
     private final AuthService authService;
@@ -32,6 +32,17 @@ public class AuthController {
         return authService.login(request);
     }
 
+    @PostMapping("/refresh")
+    public AuthResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return authService.refresh(request);
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@RequestBody(required = false) LogoutRequest request) {
+        authService.logout(request);
+    }
+
     @GetMapping("/me")
     public UserView me(@AuthenticationPrincipal LiveOpsPrincipal principal) {
         return authService.currentUser(principal);
@@ -44,7 +55,7 @@ public class AuthController {
 
     @PostMapping("/members")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
     public UserView createMember(
             @AuthenticationPrincipal LiveOpsPrincipal principal,
             @Valid @RequestBody CreateMemberRequest request
