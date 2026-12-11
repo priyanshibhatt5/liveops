@@ -199,13 +199,13 @@ public class IncidentIntelligenceService {
                 ? serviceNames.getOrDefault(incident.getServiceId(), "unknown-service")
                 : "tenant-wide";
 
-        List<String> logMessages = incident.getServiceId() != null
+        List<ServiceLog> recentLogs = incident.getServiceId() != null
                 ? serviceLogRepository.findByTenantIdAndServiceIdAndLoggedAtBetweenOrderByLoggedAtDesc(
                         tenantId, incident.getServiceId(),
                         Instant.now().minus(6, ChronoUnit.HOURS), Instant.now(),
                         PageRequest.of(0, 12))
-                    .stream().map(ServiceLog::getMessage).toList()
                 : List.of();
+        List<String> logMessages = recentLogs.stream().map(ServiceLog::getMessage).toList();
 
         List<AlertRecord> incidentAlerts = alertRecordRepository.findByTenantIdAndIncidentIdOrderByReceivedAtDesc(
                 tenantId, incident.getId(), PageRequest.of(0, 10));
@@ -279,6 +279,27 @@ public class IncidentIntelligenceService {
                 ))
                 .toList();
 
+        List<LogSignalDto> logSignals = recentLogs.stream()
+                .map(l -> new LogSignalDto(
+                        l.getServiceId().toString(),
+                        serviceNames.getOrDefault(l.getServiceId(), targetServiceName),
+                        l.getLevel().name(),
+                        l.getMessage(),
+                        l.getLoggedAt() != null ? l.getLoggedAt().toString() : null
+                ))
+                .toList();
+
+        List<AlertSignalDto> alertSignals = incidentAlerts.stream()
+                .map(a -> new AlertSignalDto(
+                        a.getServiceId() != null ? a.getServiceId().toString() : null,
+                        a.getServiceId() != null ? serviceNames.getOrDefault(a.getServiceId(), targetServiceName) : targetServiceName,
+                        a.getAlertName(),
+                        a.getSeverity().name(),
+                        a.getStatus().name(),
+                        a.getReceivedAt() != null ? a.getReceivedAt().toString() : null
+                ))
+                .toList();
+
         RootCauseResponseDto rootCauseRes = mlClientService.rankRootCauses(new RootCauseRequestDto(
                 correlationId,
                 tenantId.toString(),
@@ -288,6 +309,8 @@ public class IncidentIntelligenceService {
                 incident.getTitle(),
                 deps,
                 anomalies,
+                logSignals,
+                alertSignals,
                 recentCommits,
                 similarRes.matches()
         ));

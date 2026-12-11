@@ -52,10 +52,10 @@
 
 ## 4. Latest Verified Build & Test Results
 
-* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 28.99s`).
-* **Python ML Service Tests (`python -m unittest discover -s tests -v` in `ml-service/`):** Passed (`Ran 10 tests in 0.855s - OK`).
+* **Frontend Build (`npm run build` — `tsc -b && vite build`):** Passed (`✓ built in 20.49s`).
+* **Python ML Service Tests (`python -m unittest discover -s tests -v` in `ml-service/`):** Passed (`Ran 10 tests in 0.886s - OK`).
 * **ShopFlow FastAPI Tests (`python -m unittest discover -s tests -v` in `shopflow/`):** Passed (`Ran 4 tests in 0.775s - OK`).
-* **Backend Test Suite (`.\mvnw.cmd package -o`):** `Tests run: 16, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `03:36 min`).
+* **Backend Test Suite (`.\mvnw.cmd test -o`):** `Tests run: 16, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `03:07 min`).
   * Passed (`15` tests): `AlertEngineAndLifecycleTest` (`1`), `GitHubRunbookAndNotificationsTest` (`1`), `IdentityAndOrganizationTest` (`1`), `IncidentIntelligenceIntegrationTest` (`1`), `KafkaOutboxIntegrationTest` (`1`), `LiveopsBackendApplicationTests` (`1`), `LiveopsIntegrationTest` (`1`), `OtelPrometheusAndServiceConfigTest` (`1`), `OutboxAndSlaTest` (`1`), `Phase2ModulesIntegrationTest` (`1`), `RateLimiterTest` (`2`), `StompJwtChannelInterceptorTest` (`2`), `TelemetryAndAlertIngestionTest` (`1`).
   * Skipped locally (`1` test): `PostgresTestcontainersTest` (`disabledWithoutDocker = true` because Docker is not installed locally; runs on GitHub Actions `ubuntu-latest` CI).
 * **Live 3-Process ShopFlow -> LiveOps -> Python ML E2E Verification (`:18090` + `:18080` + `:18095`):** Injected `retry_storm`, triggered real `ISOLATION_FOREST_ML` (`score=4.8989`, `modelVersion=ml-v1.0.0`, `fallbackUsed=false`), auto-created `CRITICAL` incident, persisted `ml-v1.0.0` snapshot (`fingerprintHash=368b52cbbfda578ea029e525`), ranked similar incident + dependency root cause + runbook, and submitted feedback over HTTP.

@@ -392,6 +392,7 @@ export interface RootCauseCandidateView {
   serviceName: string;
   hypothesis: string;
   score: number;
+  rankingReason?: string;
   evidence: string[];
   caveat: string;
 }
@@ -414,6 +415,7 @@ export interface RankedRemediationActionView {
   score: number;
   historicalSampleCount: number;
   historicalSuccessRate: number | null;
+  insufficientHistory?: boolean;
   rationale: string;
 }
 

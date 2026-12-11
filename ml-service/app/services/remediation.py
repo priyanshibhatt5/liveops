@@ -18,6 +18,8 @@ def rank_remediations(
         return RemediationRankResponse(
             rankedActions=[],
             insufficientData=True,
+            approvalRequired=True,
+            executionMode="RECOMMENDATION_ONLY",
             modelVersion=MODEL_VERSION,
         )
 
@@ -43,21 +45,21 @@ def rank_remediations(
         service_match = 0.25 if (request.serviceId and rb.serviceId == request.serviceId) else 0.0
 
         total_history = rb.pastSuccessCount + rb.pastFailureCount
-        if total_history > 0:
+        insufficient_history = total_history == 0
+        if not insufficient_history:
             success_rate: float | None = round(rb.pastSuccessCount / total_history, 4)
             history_boost = 0.25 * success_rate
-            history_note = f"Observed history: {rb.pastSuccessCount}/{total_history} successful executions."
+            history_note = f"Observed outcomes: {rb.pastSuccessCount}/{total_history} successful executions."
         else:
-            # Never invent historical remediation success rates when none exist
             success_rate = None
             history_boost = 0.0
-            history_note = "No past execution outcomes recorded."
+            history_note = "Insufficient execution history (0 recorded runs; deterministic text/service match only)."
 
         score = round(min(0.99, 0.50 * text_sim + service_match + history_boost + 0.05), 4)
         rationale = (
             f"Runbook text match={text_sim:.2f}"
             + (", service-scoped" if service_match > 0 else "")
-            + f". {history_note}"
+            + f". {history_note} Approval required before execution."
         )
 
         ranked.append(
@@ -68,6 +70,7 @@ def rank_remediations(
                 score=score,
                 historicalSampleCount=total_history,
                 historicalSuccessRate=success_rate,
+                insufficientHistory=insufficient_history,
                 rationale=rationale,
             )
         )
@@ -76,5 +79,7 @@ def rank_remediations(
     return RemediationRankResponse(
         rankedActions=ranked,
         insufficientData=False,
+        approvalRequired=True,
+        executionMode="RECOMMENDATION_ONLY",
         modelVersion=MODEL_VERSION,
     )

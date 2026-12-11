@@ -30,7 +30,14 @@ class MlServiceTestSuite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             report = train_and_persist_all(Path(tmp))
             self.assertTrue(report["syntheticShopFlowEvaluation"])
-            self.assertIn("rocAuc", report["anomalyDetection"])
+            self.assertEqual(report["datasetVersion"], "shopflow-sim-episodes-v1")
+            self.assertEqual(report["seed"], 42)
+            self.assertIn("confusionMatrix", report["anomalyDetection"])
+            self.assertIn("falsePositiveRate", report["anomalyDetection"])
+            self.assertIn("perFaultProfile", report["anomalyDetection"])
+            self.assertIn("top1Accuracy", report["similarityRanking"])
+            self.assertIn("top3Accuracy", report["similarityRanking"])
+            self.assertIn("datasetComposition", report)
             self.assertTrue((Path(tmp) / "isolation_forest.joblib").exists())
             self.assertTrue((Path(tmp) / "eval_report.json").exists())
 
@@ -164,6 +171,23 @@ class MlServiceTestSuite(unittest.TestCase):
                         "title": "Increase payment retry attempts to 5",
                     }
                 ],
+                "logSignals": [
+                    {
+                        "serviceId": "svc-pay",
+                        "serviceName": "payment-service",
+                        "level": "ERROR",
+                        "message": "Upstream timeout acquiring DB connection",
+                    }
+                ],
+                "alertSignals": [
+                    {
+                        "serviceId": "svc-pay",
+                        "serviceName": "payment-service",
+                        "alertName": "ShopFlowRetryStormDetected",
+                        "severity": "CRITICAL",
+                        "status": "FIRING",
+                    }
+                ],
                 "similarIncidents": sim_data["matches"],
             },
         )
@@ -171,11 +195,12 @@ class MlServiceTestSuite(unittest.TestCase):
         rc_data = rc_res.json()
         self.assertGreater(len(rc_data["candidates"]), 0)
         self.assertIn("does not prove root causation", rc_data["candidates"][0]["caveat"])
+        self.assertTrue(rc_data["candidates"][0]["rankingReason"].startswith("Ranked via"))
 
     def test_recurrence_insufficient_and_sufficient(self) -> None:
         low = self.client.post(
             "/ml/v1/incidents/recurrence-risk",
-            json={"tenantId": "t-1", "pastIncidentCount30d": 1},
+            json={"tenantId": "t-1", "pastIncidentCount30d": 3, "resolvedCount30d": 2},
         ).json()
         self.assertTrue(low["insufficientData"])
         self.assertIsNone(low["recurrenceProbability"])
@@ -226,12 +251,16 @@ class MlServiceTestSuite(unittest.TestCase):
             },
         ).json()
         self.assertFalse(res["insufficientData"])
+        self.assertTrue(res["approvalRequired"])
+        self.assertEqual(res["executionMode"], "RECOMMENDATION_ONLY")
         rb1 = next(x for x in res["rankedActions"] if x["runbookId"] == "rb-1")
         rb2 = next(x for x in res["rankedActions"] if x["runbookId"] == "rb-2")
         self.assertEqual(rb1["historicalSampleCount"], 0)
         self.assertIsNone(rb1["historicalSuccessRate"])
+        self.assertTrue(rb1["insufficientHistory"])
         self.assertEqual(rb2["historicalSampleCount"], 3)
         self.assertAlmostEqual(rb2["historicalSuccessRate"], 0.6667, places=4)
+        self.assertFalse(rb2["insufficientHistory"])
 
     def test_shared_secret_header_enforcement(self) -> None:
         app.dependency_overrides[get_settings] = lambda: MlSettings(shared_secret="secret-xyz")

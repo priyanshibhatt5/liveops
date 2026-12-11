@@ -35,6 +35,7 @@ def generate_shopflow_anomaly_episodes(num_episodes: int = 60, steps_per_episode
     features: list[list[float]] = []
     labels: list[int] = []
     episode_ids: list[int] = []
+    row_profiles: list[str] = []
 
     fault_profiles = [
         ("healthy", {}),
@@ -77,11 +78,15 @@ def generate_shopflow_anomaly_episodes(num_episodes: int = 60, steps_per_episode
             features.append([ord_lat, pay_lat, err_pct, pool_pct, queue_depth])
             labels.append(1 if is_fault_step else 0)
             episode_ids.append(ep_idx)
+            row_profiles.append(profile_name if is_fault_step else "healthy")
 
     return {
         "X": np.array(features, dtype=np.float64),
         "y": np.array(labels, dtype=np.int32),
         "episodes": np.array(episode_ids, dtype=np.int32),
+        "profiles": np.array(row_profiles),
+        "datasetVersion": "shopflow-sim-episodes-v1",
+        "seed": seed,
         "feature_names": [
             "order_latency_ms",
             "payment_latency_ms",

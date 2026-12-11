@@ -130,6 +130,23 @@ public class MlClientService {
             String occurredAt
     ) {}
 
+    public record LogSignalDto(
+            String serviceId,
+            String serviceName,
+            String level,
+            String message,
+            String loggedAt
+    ) {}
+
+    public record AlertSignalDto(
+            String serviceId,
+            String serviceName,
+            String alertName,
+            String severity,
+            String status,
+            String receivedAt
+    ) {}
+
     public record RootCauseRequestDto(
             String correlationId,
             String tenantId,
@@ -139,6 +156,8 @@ public class MlClientService {
             String incidentTitle,
             List<DependencyEdgeDto> dependencies,
             List<AnomalySignalDto> anomalies,
+            List<LogSignalDto> logSignals,
+            List<AlertSignalDto> alertSignals,
             List<CommitSignalDto> recentCommits,
             List<SimilarIncidentMatchDto> similarIncidents
     ) {}
@@ -148,6 +167,7 @@ public class MlClientService {
             String serviceName,
             String hypothesis,
             double score,
+            String rankingReason,
             List<String> evidence,
             String caveat
     ) {}
@@ -211,12 +231,15 @@ public class MlClientService {
             double score,
             int historicalSampleCount,
             Double historicalSuccessRate,
+            boolean insufficientHistory,
             String rationale
     ) {}
 
     public record RemediationRankResponseDto(
             List<RankedRemediationActionDto> rankedActions,
             boolean insufficientData,
+            boolean approvalRequired,
+            String executionMode,
             String modelVersion
     ) {}
 
@@ -346,11 +369,12 @@ public class MlClientService {
                 log.warn("ML recurrence risk failed, using Java fallback: {}", ex.getMessage());
             }
         }
-        if (request.pastIncidentCount30d() < 2) {
+        if (request.pastIncidentCount30d() < 5 || request.resolvedCount30d() < 2) {
             return new RecurrenceRiskResponseDto(
                     null, null, "INSUFFICIENT_DATA", true, true,
-                    List.of("Fewer than 2 historical incidents in 30d window."),
-                    "Fallback assessment: insufficient history.", "java-fallback-v1"
+                    List.of("Observed " + request.pastIncidentCount30d() + " incident(s) (" + request.resolvedCount30d()
+                            + " resolved) in 30d; conservative threshold requires >= 5 total and >= 2 resolved histories."),
+                    "Fallback assessment: insufficient independent history.", "java-fallback-v1"
             );
         }
         double score = Math.min(0.95, 0.25 + request.pastIncidentCount30d() * 0.08 + request.reopenedCount() * 0.12);
@@ -388,14 +412,14 @@ public class MlClientService {
                     double s = Math.min(0.95, serviceBonus + (rate != null ? rate * 0.4 : 0.1));
                     return new RankedRemediationActionDto(
                             rb.runbookId(), rb.title(), rb.actionLabel(),
-                            Math.round(s * 10000.0) / 10000.0, total, rate,
-                            total > 0 ? "Service match + historical outcomes (" + rb.pastSuccessCount() + "/" + total + ")"
-                                    : "Fallback rank (no historical execution outcomes recorded)."
+                            Math.round(s * 10000.0) / 10000.0, total, rate, total == 0,
+                            total > 0 ? "Service match + historical outcomes (" + rb.pastSuccessCount() + "/" + total + "). Approval required."
+                                    : "Insufficient execution history (0 past runs; deterministic recommendation only). Approval required."
                     );
                 })
                 .sorted(Comparator.comparingDouble(RankedRemediationActionDto::score).reversed())
                 .toList();
-        return new RemediationRankResponseDto(list, list.isEmpty(), "java-fallback-v1");
+        return new RemediationRankResponseDto(list, list.isEmpty(), true, "RECOMMENDATION_ONLY", "java-fallback-v1");
     }
 
     private Map<String, Object> fallbackMetadata() {
@@ -441,7 +465,7 @@ public class MlClientService {
 
     private RootCauseResponseDto fallbackRootCause(RootCauseRequestDto request) {
         List<RootCauseCandidateDto> candidates = new ArrayList<>();
-        String caveat = "Correlational evidence only (dependency/timing overlap does not prove root causation).";
+        String caveat = "Correlational evidence only (dependency/anomaly/log/alert overlap does not prove root causation).";
         if (request.incidentServiceName() != null) {
             List<String> ev = new ArrayList<>();
             ev.add("Primary affected service: " + request.incidentServiceName());
@@ -450,9 +474,16 @@ public class MlClientService {
                     ev.add("Anomaly on " + a.metricName() + " (score=" + a.anomalyScore() + ")");
                 }
             }
+            if (request.logSignals() != null && !request.logSignals().isEmpty()) {
+                ev.add("Observed " + request.logSignals().size() + " recent log signal(s)");
+            }
+            if (request.alertSignals() != null && !request.alertSignals().isEmpty()) {
+                ev.add("Observed " + request.alertSignals().size() + " correlated alert(s)");
+            }
             candidates.add(new RootCauseCandidateDto(
                     request.incidentServiceId(), request.incidentServiceName(),
-                    "Correlated anomalies on " + request.incidentServiceName(), 0.55, ev, caveat
+                    "Hypothesis: correlated signals on " + request.incidentServiceName(), 0.55,
+                    "Ranked via fallback affected-service & observed telemetry overlap", ev, caveat
             ));
         }
         return new RootCauseResponseDto(candidates, candidates.isEmpty(), candidates.isEmpty() ? 1.0 : 0.45, "java-fallback-v1");

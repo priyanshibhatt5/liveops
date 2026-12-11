@@ -1,9 +1,38 @@
 {
   "modelVersion": "ml-v1.0.0",
-  "trainedAt": "2026-12-11T14:29:56.622669+00:00",
+  "datasetVersion": "shopflow-sim-episodes-v1",
+  "seed": 42,
+  "trainedAt": "2026-12-11T15:09:46.057683+00:00",
   "syntheticShopFlowEvaluation": true,
   "leakagePrevention": "GroupShuffleSplit by independent episode_id (healthy-only baseline fit for IsolationForest)",
-  "caveat": "Evaluation metrics are measured on held-out synthetic ShopFlow fault-injection episodes, not production tenant traffic.",
+  "caveat": "All metrics measure held-out synthetic ShopFlow fault-injection episodes (7 profiles), NOT production tenant accuracy.",
+  "datasetComposition": {
+    "anomalyTotalSamples": 1440,
+    "anomalyTrainSamples": 1008,
+    "anomalyTrainHealthyFitSamples": 768,
+    "anomalyTestSamples": 432,
+    "anomalyOverallPositiveRate": 0.25,
+    "recurrenceTotalEpisodes": 200,
+    "recurrencePositiveRate": 0.61
+  },
+  "featureSchema": {
+    "anomalyFeatures": [
+      "order_latency_ms",
+      "payment_latency_ms",
+      "error_rate_pct",
+      "db_pool_usage_pct",
+      "worker_queue_depth"
+    ],
+    "recurrenceFeatures": [
+      "past_incident_count_30d",
+      "resolved_ratio_30d",
+      "mean_time_to_resolve_min",
+      "sla_breached_count",
+      "reopened_count",
+      "recent_config_changes",
+      "anomaly_count_24h"
+    ]
+  },
   "anomalyDetection": {
     "trainEpisodes": 42,
     "testEpisodes": 18,
@@ -12,15 +41,72 @@
     "precision": 0.8818,
     "recall": 0.8083,
     "f1": 0.8435,
+    "falsePositiveRate": 0.0417,
     "rocAuc": 0.9112,
-    "prAuc": 0.8895
+    "prAuc": 0.8895,
+    "confusionMatrix": {
+      "tn": 299,
+      "fp": 13,
+      "fn": 23,
+      "tp": 97,
+      "falsePositiveRate": 0.0417
+    },
+    "perFaultProfile": {
+      "db_pool_exhaustion": {
+        "samples": 36,
+        "detected": 36,
+        "recall": 1.0
+      },
+      "healthy": {
+        "samples": 312,
+        "falsePositives": 13,
+        "falsePositiveRate": 0.0417
+      },
+      "latency_spike": {
+        "samples": 36,
+        "detected": 36,
+        "recall": 1.0
+      },
+      "payment_timeout": {
+        "samples": 12,
+        "detected": 12,
+        "recall": 1.0
+      },
+      "queue_backlog": {
+        "samples": 24,
+        "detected": 1,
+        "recall": 0.0417
+      },
+      "retry_storm": {
+        "samples": 12,
+        "detected": 12,
+        "recall": 1.0
+      }
+    }
+  },
+  "similarityRanking": {
+    "queryCount": 6,
+    "top1Accuracy": 1.0,
+    "top3Accuracy": 1.0
   },
   "recurrenceRisk": {
     "trainEpisodes": 140,
     "testEpisodes": 60,
+    "positiveRateTest": 0.6333,
+    "precision": 0.9444,
+    "recall": 0.8947,
     "f1": 0.9189,
+    "falsePositiveRate": 0.0909,
     "rocAuc": 0.9641,
-    "brierScore": 0.0788
+    "prAuc": 0.9801,
+    "brierScore": 0.0788,
+    "confusionMatrix": {
+      "tn": 20,
+      "fp": 2,
+      "fn": 4,
+      "tp": 34,
+      "falsePositiveRate": 0.0909
+    }
   },
   "tfidfVocabularySize": 107
 }

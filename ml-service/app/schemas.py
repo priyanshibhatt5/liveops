@@ -117,6 +117,23 @@ class CommitSignalInput(BaseModel):
     occurredAt: str | None = None
 
 
+class LogSignalInput(BaseModel):
+    serviceId: str | None = None
+    serviceName: str
+    level: str = "ERROR"
+    message: str
+    loggedAt: str | None = None
+
+
+class AlertSignalInput(BaseModel):
+    serviceId: str | None = None
+    serviceName: str
+    alertName: str
+    severity: str = "HIGH"
+    status: str = "FIRING"
+    receivedAt: str | None = None
+
+
 class RootCauseRequest(BaseModel):
     correlationId: str = ""
     tenantId: str
@@ -126,6 +143,8 @@ class RootCauseRequest(BaseModel):
     incidentTitle: str
     dependencies: list[DependencyEdgeInput] = Field(default_factory=list)
     anomalies: list[AnomalySignalInput] = Field(default_factory=list)
+    logSignals: list[LogSignalInput] = Field(default_factory=list)
+    alertSignals: list[AlertSignalInput] = Field(default_factory=list)
     recentCommits: list[CommitSignalInput] = Field(default_factory=list)
     similarIncidents: list[SimilarIncidentMatch] = Field(default_factory=list)
 
@@ -135,6 +154,7 @@ class RootCauseCandidate(BaseModel):
     serviceName: str
     hypothesis: str
     score: float
+    rankingReason: str = ""
     evidence: list[str] = Field(default_factory=list)
     caveat: str
 
@@ -198,10 +218,13 @@ class RankedRemediationAction(BaseModel):
     score: float
     historicalSampleCount: int
     historicalSuccessRate: float | None = None
+    insufficientHistory: bool = False
     rationale: str
 
 
 class RemediationRankResponse(BaseModel):
     rankedActions: list[RankedRemediationAction] = Field(default_factory=list)
     insufficientData: bool
+    approvalRequired: bool = True
+    executionMode: str = "RECOMMENDATION_ONLY"
     modelVersion: str

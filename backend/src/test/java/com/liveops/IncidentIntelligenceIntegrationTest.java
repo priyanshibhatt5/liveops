@@ -78,13 +78,13 @@ class IncidentIntelligenceIntegrationTest {
                         """.formatted(candidateId));
             });
             mockMlServer.createContext("/ml/v1/incidents/root-cause", exchange -> respond(exchange, """
-                    {"candidates":[{"serviceId":null,"serviceName":"database","hypothesis":"DB pool contention downstream of payment retry storm","score":0.82,"evidence":["Anomaly on db_pool_usage_pct"],"caveat":"Correlational evidence (dependency proximity, anomaly timing, recent commits) does not prove root causation."}],"insufficientData":false,"uncertainty":0.18,"modelVersion":"ml-v1.0.0"}
+                    {"candidates":[{"serviceId":null,"serviceName":"database","hypothesis":"Hypothesis: DB pool contention downstream of payment retry storm","score":0.82,"rankingReason":"Ranked via upstream dependency (+0.18), anomaly signal (+0.35)","evidence":["Observed anomaly on db_pool_usage_pct"],"caveat":"Correlational evidence (dependency proximity, anomaly timing, logs, alerts, commits) does not prove root causation."}],"insufficientData":false,"uncertainty":0.18,"modelVersion":"ml-v1.0.0"}
                     """));
             mockMlServer.createContext("/ml/v1/incidents/recurrence-risk", exchange -> respond(exchange, """
                     {"recurrenceProbability":0.64,"confidenceInterval":[0.48,0.80],"riskBand":"MEDIUM","insufficientData":false,"fallbackUsed":false,"contributingFactors":["High 30d frequency"],"disclaimer":"Synthetic ShopFlow calibration","modelVersion":"ml-v1.0.0"}
                     """));
             mockMlServer.createContext("/ml/v1/remediation/rank", exchange -> respond(exchange, """
-                    {"rankedActions":[{"runbookId":"00000000-0000-0000-0000-000000000001","title":"Disable Retry Storm","actionLabel":"RESET_RETRY","score":0.91,"historicalSampleCount":0,"historicalSuccessRate":null,"rationale":"Runbook match"}],"insufficientData":false,"modelVersion":"ml-v1.0.0"}
+                    {"rankedActions":[{"runbookId":"00000000-0000-0000-0000-000000000001","title":"Disable Retry Storm","actionLabel":"RESET_RETRY","score":0.91,"historicalSampleCount":0,"historicalSuccessRate":null,"insufficientHistory":true,"rationale":"Insufficient execution history; recommendation only"}],"insufficientData":false,"approvalRequired":true,"executionMode":"RECOMMENDATION_ONLY","modelVersion":"ml-v1.0.0"}
                     """));
             mockMlServer.start();
         } catch (IOException e) {
@@ -234,6 +234,9 @@ class IncidentIntelligenceIntegrationTest {
         assertFalse(report.similarIncidents().isEmpty());
         assertFalse(report.rootCauseCandidates().isEmpty());
         assertTrue(report.rootCauseCandidates().getFirst().caveat().contains("does not prove root causation"));
+        assertTrue(report.rootCauseCandidates().getFirst().rankingReason().startsWith("Ranked via"));
+        assertFalse(report.rankedRemediations().isEmpty());
+        assertTrue(report.rankedRemediations().getFirst().insufficientHistory());
         assertTrue(snapshotRepository.findByTenantIdAndIncidentId(
                 tenantAOwner.user().tenantId(), activeInc.id()).isPresent());
 
@@ -285,6 +288,8 @@ class IncidentIntelligenceIntegrationTest {
         assertNotNull(fallbackReport);
         assertTrue(fallbackReport.fallbackUsed());
         assertEquals("java-fallback-v1", fallbackReport.modelVersion());
+        assertEquals("INSUFFICIENT_DATA", fallbackReport.recurrenceRisk().riskBand());
+        assertTrue(fallbackReport.recurrenceRisk().insufficientData());
     }
 
     private AuthResponse register(RestClient http, String email, String orgName) {

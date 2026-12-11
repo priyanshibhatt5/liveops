@@ -183,8 +183,13 @@ export const IncidentIntelligenceCard: React.FC<IncidentIntelligenceCardProps> =
                   <span className="badge">{Math.round(cand.score * 100)}% score</span>
                 </div>
                 <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
-                  {cand.evidence.join(' · ')}
+                  <strong>Observed Evidence:</strong> {cand.evidence.join(' · ')}
                 </div>
+                {cand.rankingReason && (
+                  <div className="muted" style={{ fontSize: '0.76rem', marginTop: 2 }}>
+                    <strong>Ranking Basis:</strong> {cand.rankingReason}
+                  </div>
+                )}
                 <div className="muted" style={{ fontSize: '0.75rem', fontStyle: 'italic', marginTop: 2 }}>
                   {cand.caveat}
                 </div>
@@ -257,7 +262,7 @@ export const IncidentIntelligenceCard: React.FC<IncidentIntelligenceCardProps> =
           </div>
           <div style={{ fontSize: '0.82rem' }}>
             {risk.insufficientData
-              ? 'Insufficient 30-day service incident history (>= 2 incidents required).'
+              ? 'Insufficient 30-day service incident history (>= 5 total and >= 2 resolved required).'
               : `Estimated probability ${probLabel}${
                   risk.confidenceInterval
                     ? ` (interval ${Math.round(risk.confidenceInterval[0] * 100)}%–${Math.round(
@@ -291,7 +296,7 @@ export const IncidentIntelligenceCard: React.FC<IncidentIntelligenceCardProps> =
                     <div className="muted" style={{ fontSize: '0.73rem' }}>
                       {rb.historicalSampleCount > 0 && rb.historicalSuccessRate !== null
                         ? `${Math.round(rb.historicalSuccessRate * 100)}% success (${rb.historicalSampleCount} runs)`
-                        : '0 past executions recorded'}
+                        : 'Insufficient execution history (0 runs) · Recommendation only (approval required)'}
                     </div>
                   </div>
                   {canMutate && onExecuteRunbook && (
@@ -354,8 +359,10 @@ export const IntelligencePanel: React.FC<IntelligencePanelProps> = ({
 
   const activeIncidentId = selectedIncidentId ?? incidents[0]?.id ?? null;
   const evaluation = (models?.evaluation as Record<string, unknown> | undefined) ?? undefined;
-  const anomEval = (evaluation?.anomalyDetection as Record<string, number> | undefined) ?? undefined;
-  const recEval = (evaluation?.recurrenceRisk as Record<string, number> | undefined) ?? undefined;
+  const anomEval = (evaluation?.anomalyDetection as Record<string, unknown> | undefined) ?? undefined;
+  const simEval = (evaluation?.similarityRanking as Record<string, number> | undefined) ?? undefined;
+  const recEval = (evaluation?.recurrenceRisk as Record<string, unknown> | undefined) ?? undefined;
+  const anomCm = (anomEval?.confusionMatrix as Record<string, number> | undefined) ?? undefined;
 
   return (
     <section className="grid-2" style={{ alignItems: 'start' }}>
@@ -442,14 +449,24 @@ export const IntelligencePanel: React.FC<IntelligencePanelProps> = ({
                   </div>
                   {anomEval && (
                     <div className="muted" style={{ fontSize: '0.8rem' }}>
-                      IsolationForest Anomaly: Precision {anomEval.precision} · Recall{' '}
-                      {anomEval.recall} · F1 {anomEval.f1} · ROC-AUC {anomEval.rocAuc}
+                      IsolationForest Anomaly: Precision {String(anomEval.precision)} · Recall{' '}
+                      {String(anomEval.recall)} · F1 {String(anomEval.f1)} · FPR{' '}
+                      {String(anomEval.falsePositiveRate)} · PR-AUC {String(anomEval.prAuc)}
+                      {anomCm && (
+                        <> (CM: TP {anomCm.tp}, FP {anomCm.fp}, FN {anomCm.fn}, TN {anomCm.tn})</>
+                      )}
+                    </div>
+                  )}
+                  {simEval && (
+                    <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
+                      Similarity Ranking ({simEval.queryCount} held-out queries): Top-1{' '}
+                      {simEval.top1Accuracy} · Top-3 {simEval.top3Accuracy}
                     </div>
                   )}
                   {recEval && (
                     <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
-                      Recurrence Risk Classifier: F1 {recEval.f1} · ROC-AUC {recEval.rocAuc} · Brier{' '}
-                      {recEval.brierScore}
+                      Recurrence Classifier: F1 {String(recEval.f1)} · ROC-AUC{' '}
+                      {String(recEval.rocAuc)} · Brier {String(recEval.brierScore)}
                     </div>
                   )}
                   <div className="muted" style={{ fontSize: '0.75rem', fontStyle: 'italic', marginTop: 4 }}>

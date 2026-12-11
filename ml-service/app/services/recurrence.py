@@ -6,12 +6,15 @@ import numpy as np
 from ..config import MODEL_VERSION, LazyModelBundle
 from ..schemas import RecurrenceRiskRequest, RecurrenceRiskResponse
 
+MIN_INDEPENDENT_HISTORIES = 5
+MIN_RESOLVED_HISTORIES = 2
+
 
 def estimate_recurrence_risk(
     request: RecurrenceRiskRequest,
     bundle: LazyModelBundle,
 ) -> RecurrenceRiskResponse:
-    if request.pastIncidentCount30d < 2:
+    if request.pastIncidentCount30d < MIN_INDEPENDENT_HISTORIES or request.resolvedCount30d < MIN_RESOLVED_HISTORIES:
         return RecurrenceRiskResponse(
             recurrenceProbability=None,
             confidenceInterval=None,
@@ -19,9 +22,12 @@ def estimate_recurrence_risk(
             insufficientData=True,
             fallbackUsed=True,
             contributingFactors=[
-                f"Only {request.pastIncidentCount30d} incident(s) in past 30 days; need >= 2 for recurrence estimate."
+                f"Observed {request.pastIncidentCount30d} incident(s) ({request.resolvedCount30d} resolved) in 30d; "
+                f"conservative threshold requires >= {MIN_INDEPENDENT_HISTORIES} total and >= {MIN_RESOLVED_HISTORIES} resolved histories."
             ],
-            disclaimer="Recurrence estimation calibrated on synthetic ShopFlow episodes; insufficient service history.",
+            disclaimer=(
+                "Synthetic training covers only 7 ShopFlow fault profiles; refusing predictive probability without sufficient independent history."
+            ),
             modelVersion=MODEL_VERSION,
         )
 
@@ -43,9 +49,8 @@ def estimate_recurrence_risk(
     scaled = bundle.recurrence_scaler.transform(features)
     prob = float(bundle.recurrence_model.predict_proba(scaled)[0, 1])
 
-    # Wilson-like uncertainty interval inversely proportional to incident sample count
-    se = math.sqrt(max(1e-4, prob * (1.0 - prob)) / max(4, request.pastIncidentCount30d + 2))
-    half_width = min(0.30, 1.64 * se)
+    se = math.sqrt(max(1e-4, prob * (1.0 - prob)) / max(6, request.pastIncidentCount30d + 2))
+    half_width = min(0.32, 1.64 * se)
     ci_low = round(max(0.0, prob - half_width), 4)
     ci_high = round(min(1.0, prob + half_width), 4)
 
@@ -58,17 +63,17 @@ def estimate_recurrence_risk(
 
     factors: list[str] = []
     if request.pastIncidentCount30d >= 4:
-        factors.append(f"High 30d incident frequency ({request.pastIncidentCount30d})")
+        factors.append(f"30d incident count: {request.pastIncidentCount30d}")
     if request.reopenedCount > 0:
-        factors.append(f"Reopened incidents present ({request.reopenedCount})")
+        factors.append(f"Reopened count: {request.reopenedCount}")
     if request.recentConfigChangesCount > 0:
-        factors.append(f"Recent GitHub/config events ({request.recentConfigChangesCount})")
+        factors.append(f"Recent GitHub/config changes: {request.recentConfigChangesCount}")
     if request.anomalyCount24h > 0:
-        factors.append(f"Active 24h anomalies ({request.anomalyCount24h})")
+        factors.append(f"Recent 24h anomalies: {request.anomalyCount24h}")
     if request.slaBreachedCount > 0:
-        factors.append(f"SLA breaches observed ({request.slaBreachedCount})")
+        factors.append(f"SLA breaches: {request.slaBreachedCount}")
     if not factors:
-        factors.append("Low recent churn and reopened rate")
+        factors.append("Low recent churn and reopened rate across >= 5 incidents")
 
     return RecurrenceRiskResponse(
         recurrenceProbability=round(prob, 4),
@@ -78,7 +83,7 @@ def estimate_recurrence_risk(
         fallbackUsed=False,
         contributingFactors=factors,
         disclaimer=(
-            "Probability derived from logistic classifier trained on synthetic ShopFlow episodes; treat as triage guidance."
+            "Trained on synthetic ShopFlow-derived episodes (7 fault profiles); indicative triage guidance only, not production SLA guarantee."
         ),
         modelVersion=MODEL_VERSION,
     )
