@@ -1,0 +1,26 @@
+{
+  "modelVersion": "ml-v1.0.0",
+  "trainedAt": "2026-12-11T14:29:56.622669+00:00",
+  "syntheticShopFlowEvaluation": true,
+  "leakagePrevention": "GroupShuffleSplit by independent episode_id (healthy-only baseline fit for IsolationForest)",
+  "caveat": "Evaluation metrics are measured on held-out synthetic ShopFlow fault-injection episodes, not production tenant traffic.",
+  "anomalyDetection": {
+    "trainEpisodes": 42,
+    "testEpisodes": 18,
+    "testSamples": 432,
+    "testAnomalies": 120,
+    "precision": 0.8818,
+    "recall": 0.8083,
+    "f1": 0.8435,
+    "rocAuc": 0.9112,
+    "prAuc": 0.8895
+  },
+  "recurrenceRisk": {
+    "trainEpisodes": 140,
+    "testEpisodes": 60,
+    "f1": 0.9189,
+    "rocAuc": 0.9641,
+    "brierScore": 0.0788
+  },
+  "tfidfVocabularySize": 107
+}

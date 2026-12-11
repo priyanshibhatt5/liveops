@@ -13,9 +13,11 @@ import type {
   GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
+  IncidentIntelligenceReportView,
   IncidentSeverity,
   IncidentStatus,
   IncidentView,
+  IntelligenceHistorySummaryView,
   MetricSampleView,
   NotificationChannelView,
   NotificationLogView,
@@ -26,6 +28,7 @@ import type {
   ServiceDependencyView,
   ServiceLogView,
   ServiceView,
+  SimilarityFeedbackView,
   TeamView,
   UserView,
 } from './types';
@@ -549,4 +552,35 @@ export const api = {
 
   listNotifications: (token: string) =>
     request<NotificationLogView[]>('/api/notifications', {}, token),
+
+  getIncidentIntelligence: (token: string, incidentId: string) =>
+    request<IncidentIntelligenceReportView>(
+      `/api/v1/incidents/${incidentId}/intelligence`,
+      {},
+      token
+    ),
+
+  refreshIncidentIntelligence: (token: string, incidentId: string) =>
+    request<IncidentIntelligenceReportView>(
+      `/api/v1/incidents/${incidentId}/intelligence/refresh`,
+      { method: 'POST' },
+      token
+    ),
+
+  submitSimilarityFeedback: (
+    token: string,
+    incidentId: string,
+    body: { similarIncidentId: string; helpful: boolean; note?: string | null }
+  ) =>
+    request<SimilarityFeedbackView>(
+      `/api/v1/incidents/${incidentId}/intelligence/feedback`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  getIntelligenceModels: (token: string) =>
+    request<Record<string, unknown>>('/api/v1/intelligence/models', {}, token),
+
+  listIntelligenceHistory: (token: string) =>
+    request<IntelligenceHistorySummaryView[]>('/api/v1/intelligence/history', {}, token),
 };

@@ -30,6 +30,7 @@ import type {
   UserView,
 } from '../types';
 import { IncidentReplay } from './IncidentReplay';
+import { IncidentIntelligenceCard } from './IntelligencePanel';
 
 interface IncidentsPanelProps {
   token: string;
@@ -712,6 +713,17 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
                 </div>
               </div>
             )}
+
+            <IncidentIntelligenceCard
+              token={token}
+              incidentId={selectedIncident.id}
+              canMutate={canMutate}
+              compact
+              onExecuteRunbook={async (runbookId) => {
+                await api.executeRunbook(token, runbookId, selectedIncident.id);
+                onRefreshOps();
+              }}
+            />
 
             <h3 style={{ fontSize: '0.9rem', marginBottom: 8 }}>
               <MessageSquare size={15} style={{ verticalAlign: 'text-bottom' }} />{' '}

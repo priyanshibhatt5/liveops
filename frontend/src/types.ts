@@ -7,6 +7,7 @@ export type WorkspaceTab =
   | 'telemetry'
   | 'alerts'
   | 'incidents'
+  | 'intelligence'
   | 'runbooks'
   | 'analytics'
   | 'team';
@@ -364,6 +365,97 @@ export interface NotificationLogView {
   target: string;
   status: string;
   detail: string | null;
+  createdAt: string;
+}
+
+export interface FingerprintResponse {
+  fingerprintHash: string;
+  normalizedSignature: string;
+  topTokens: string[];
+  featureSummary: Record<string, string>;
+  modelVersion: string;
+}
+
+export interface AnnotatedSimilarIncidentView {
+  incidentId: string;
+  serviceName: string;
+  title: string;
+  similarityScore: number;
+  sharedTokens: string[];
+  rationale: string;
+  feedbackHelpful: boolean | null;
+  feedbackNote: string | null;
+}
+
+export interface RootCauseCandidateView {
+  serviceId: string | null;
+  serviceName: string;
+  hypothesis: string;
+  score: number;
+  evidence: string[];
+  caveat: string;
+}
+
+export interface RecurrenceRiskView {
+  recurrenceProbability: number | null;
+  confidenceInterval: number[] | null;
+  riskBand: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_DATA' | string;
+  insufficientData: boolean;
+  fallbackUsed: boolean;
+  contributingFactors: string[];
+  disclaimer: string;
+  modelVersion: string;
+}
+
+export interface RankedRemediationActionView {
+  runbookId: string;
+  title: string;
+  actionLabel: string | null;
+  score: number;
+  historicalSampleCount: number;
+  historicalSuccessRate: number | null;
+  rationale: string;
+}
+
+export interface IncidentIntelligenceReportView {
+  snapshotId: string;
+  incidentId: string;
+  serviceId: string | null;
+  serviceName: string;
+  fingerprint: FingerprintResponse;
+  similarIncidents: AnnotatedSimilarIncidentView[];
+  similarInsufficientData: boolean;
+  similarUncertainty: number;
+  rootCauseCandidates: RootCauseCandidateView[];
+  rootCauseInsufficientData: boolean;
+  rootCauseUncertainty: number;
+  recurrenceRisk: RecurrenceRiskView;
+  rankedRemediations: RankedRemediationActionView[];
+  modelVersion: string;
+  fallbackUsed: boolean;
+  insufficientData: boolean;
+  computedAt: string;
+}
+
+export interface IntelligenceHistorySummaryView {
+  snapshotId: string;
+  incidentId: string;
+  fingerprintHash: string;
+  modelVersion: string;
+  fallbackUsed: boolean;
+  insufficientData: boolean;
+  recurrenceRiskScore: number | null;
+  recurrenceRiskBand: string;
+  computedAt: string;
+}
+
+export interface SimilarityFeedbackView {
+  id: string;
+  incidentId: string;
+  similarIncidentId: string;
+  helpful: boolean;
+  note: string | null;
+  submittedById: string | null;
   createdAt: string;
 }
 

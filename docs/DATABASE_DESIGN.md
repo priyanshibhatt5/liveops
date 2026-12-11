@@ -25,7 +25,7 @@ erDiagram
 
 ---
 
-## 2. Implemented Tables (`V1`–`V8`)
+## 2. Implemented Tables (`V1`–`V9`)
 
 | Migration | Table | Primary Key | Foreign Keys | Key Indexes & Unique Constraints |
 |---|---|---|---|---|
@@ -56,6 +56,8 @@ erDiagram
 | `V7` | `monitored_services` (metadata & OTel/Prom) | — | — | Adds `tier`, `runtime`, `version_tag`, `prometheus_scrape_url`, `metadata_json` |
 | `V8` | `incidents` & `alert_records` (lifecycle & grouping) | — | — | Adds `@Version`, `group_key`, `investigating_at`, `reopened_count`, `last_reopened_at`, `idx_incidents_tenant_group_status`, `idx_alerts_tenant_group_time` |
 | `V8` | `dead_letter_events` | `id (UUID)` | `tenant_id -> tenants(id)` | Stores exhausted outbox/Kafka failures + replay tracking (`replayed_at`), `idx_dlq_tenant_time` |
+| `V9` | `incident_intelligence_snapshots` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id -> incidents(id)` | `UNIQUE (tenant_id, incident_id)`, `idx_intelligence_tenant_computed`, `idx_intelligence_tenant_fingerprint`; stores ML/fallback fingerprint, risk band & full JSON snapshot |
+| `V9` | `incident_similarity_feedback` | `id (UUID)` | `tenant_id -> tenants(id)`, `incident_id`, `similar_incident_id`, `submitted_by_id -> users(id)` | `UNIQUE (tenant_id, incident_id, similar_incident_id)`, `idx_similarity_feedback_tenant_incident` |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.
@@ -63,10 +65,9 @@ erDiagram
 
 ---
 
-## 3. Planned Tables (`V7` in Subsequent Phases)
+## 3. Planned Tables (`V10` in Subsequent Phases)
 
-### `V7` — Closed-Loop Remediation, Regression & Deployment Intelligence
-* `incident_similarity_feedback (id PK, tenant_id FK, incident_id FK, matched_incident_id FK, helpful BOOLEAN, reviewer_id FK, created_at)`
+### `V10` — Closed-Loop Remediation, Regression & Deployment Intelligence
 * `remediation_executions (id PK, tenant_id FK, incident_id FK, runbook_id FK, action_key, status, requested_by_id FK, approved_by_id FK, pre_health_snapshot_json, post_health_snapshot_json, verified_healthy BOOLEAN, error_message, requested_at, completed_at)`
 * `failure_scenarios (id PK, tenant_id FK, service_id FK, source_incident_id FK, title, fault_type, parameters_json, expected_assertion, status, verified BOOLEAN, created_by_id FK, approved_by_id FK, created_at, updated_at)`
 * `experiment_runs (id PK, tenant_id FK, scenario_id FK, deployment_id FK, target_url, status, reproduced_failure BOOLEAN, peak_latency_ms, peak_error_rate, evidence_json, started_at, finished_at)`

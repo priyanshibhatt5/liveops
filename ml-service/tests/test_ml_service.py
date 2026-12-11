@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+from fastapi.testclient import TestClient
+import numpy as np
+from sklearn.model_selection import GroupShuffleSplit
+
+from app.config import MlSettings
+from app.main import app, get_settings
+from app.training.generate_dataset import generate_shopflow_anomaly_episodes
+from app.training.train import train_and_persist_all
+
+
+class MlServiceTestSuite(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+
+    def test_episode_group_split_prevents_leakage(self) -> None:
+        dataset = generate_shopflow_anomaly_episodes(num_episodes=20, steps_per_episode=12, seed=42)
+        X, y, ep = dataset["X"], dataset["y"], dataset["episodes"]
+        train_idx, test_idx = next(GroupShuffleSplit(n_splits=1, test_size=0.3, random_state=42).split(X, y, groups=ep))
+        train_episodes = set(np.unique(ep[train_idx]).tolist())
+        test_episodes = set(np.unique(ep[test_idx]).tolist())
+        self.assertEqual(len(train_episodes.intersection(test_episodes)), 0)
+
+    def test_train_and_eval_report_persisted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            report = train_and_persist_all(Path(tmp))
+            self.assertTrue(report["syntheticShopFlowEvaluation"])
+            self.assertIn("rocAuc", report["anomalyDetection"])
+            self.assertTrue((Path(tmp) / "isolation_forest.joblib").exists())
+            self.assertTrue((Path(tmp) / "eval_report.json").exists())
+
+    def test_health_and_model_metadata(self) -> None:
+        res = self.client.get("/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["status"], "UP")
+
+        meta = self.client.get("/ml/v1/models/metadata")
+        self.assertEqual(meta.status_code, 200)
+        body = meta.json()
+        self.assertEqual(body["modelVersion"], "ml-v1.0.0")
+        self.assertTrue(body["evaluation"]["syntheticShopFlowEvaluation"])
+
+    def test_anomaly_insufficient_data_below_threshold(self) -> None:
+        payload = {
+            "correlationId": "corr-1",
+            "tenantId": "t-1",
+            "serviceId": "s-1",
+            "metricName": "order_latency_ms",
+            "history": [{"value": 24.0} for _ in range(10)],
+            "currentSample": {"value": 850.0},
+        }
+        res = self.client.post("/ml/v1/anomaly/detect", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["insufficientData"])
+        self.assertTrue(data["fallbackUsed"])
+        self.assertFalse(data["isAnomaly"])
+
+    def test_anomaly_detects_multivariate_shopflow_spike(self) -> None:
+        payload = {
+            "correlationId": "corr-2",
+            "tenantId": "t-1",
+            "serviceId": "s-1",
+            "metricName": "order_latency_ms",
+            "history": [{"value": 25.0 + (i % 3)} for i in range(25)],
+            "currentSample": {"value": 720.0},
+            "auxFeatures": {
+                "payment_latency_ms": 950.0,
+                "error_rate_pct": 45.0,
+                "db_pool_usage_pct": 100.0,
+                "worker_queue_depth": 65.0,
+            },
+        }
+        res = self.client.post("/ml/v1/anomaly/detect", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertFalse(data["insufficientData"])
+        self.assertTrue(data["isAnomaly"])
+        self.assertGreater(data["anomalyScore"], 2.5)
+        self.assertGreater(len(data["contributingFeatures"]), 1)
+
+    def test_fingerprint_strips_uuids_and_timestamps(self) -> None:
+        payload_a = {
+            "serviceName": "payment-service",
+            "title": "Payment gateway timeout 550e8400-e29b-41d4-a716-446655440000",
+            "description": "At 2026-12-11T10:00:00Z db pool exhausted 10.0.1.42:5432",
+            "logMessages": ["Retry attempt 1 failed after 2000ms"],
+        }
+        payload_b = {
+            "serviceName": "payment-service",
+            "title": "Payment gateway timeout 123e4567-e89b-12d3-a456-426614174000",
+            "description": "At 2026-12-12T15:30:11Z db pool exhausted 10.0.9.99:5432",
+            "logMessages": ["Retry attempt 4 failed after 5000ms"],
+        }
+        res_a = self.client.post("/ml/v1/fingerprint", json=payload_a).json()
+        res_b = self.client.post("/ml/v1/fingerprint", json=payload_b).json()
+        self.assertEqual(res_a["fingerprintHash"], res_b["fingerprintHash"])
+
+    def test_similar_incidents_and_root_cause_caveat(self) -> None:
+        sim_res = self.client.post(
+            "/ml/v1/incidents/similar",
+            json={
+                "tenantId": "t-1",
+                "target": {
+                    "serviceName": "payment-service",
+                    "title": "Payment gateway timeout and db pool exhaustion",
+                    "description": "Retry storm saturated postgres connections",
+                },
+                "candidates": [
+                    {
+                        "incidentId": "inc-old-1",
+                        "serviceName": "payment-service",
+                        "title": "Retry storm triggered DB connection pool exhaustion",
+                        "description": "Payment timeouts exhausted connections",
+                    },
+                    {
+                        "incidentId": "inc-old-2",
+                        "serviceName": "frontend-cdn",
+                        "title": "TLS certificate expiry warning on static assets",
+                        "description": "Renewed DNS certificate",
+                    },
+                ],
+            },
+        )
+        self.assertEqual(sim_res.status_code, 200)
+        sim_data = sim_res.json()
+        self.assertFalse(sim_data["insufficientData"])
+        self.assertEqual(sim_data["matches"][0]["incidentId"], "inc-old-1")
+
+        rc_res = self.client.post(
+            "/ml/v1/incidents/root-cause",
+            json={
+                "tenantId": "t-1",
+                "incidentId": "inc-new",
+                "incidentServiceId": "svc-pay",
+                "incidentServiceName": "payment-service",
+                "incidentTitle": "DB pool exhausted after payment retry storm",
+                "dependencies": [
+                    {
+                        "sourceServiceId": "svc-pay",
+                        "sourceServiceName": "payment-service",
+                        "dependsOnServiceId": "svc-db",
+                        "dependsOnServiceName": "database",
+                    }
+                ],
+                "anomalies": [
+                    {
+                        "serviceId": "svc-db",
+                        "serviceName": "database",
+                        "metricName": "db_pool_usage_pct",
+                        "anomalyScore": 7.5,
+                    }
+                ],
+                "recentCommits": [
+                    {
+                        "serviceId": "svc-pay",
+                        "serviceName": "payment-service",
+                        "commitSha": "abc1234",
+                        "title": "Increase payment retry attempts to 5",
+                    }
+                ],
+                "similarIncidents": sim_data["matches"],
+            },
+        )
+        self.assertEqual(rc_res.status_code, 200)
+        rc_data = rc_res.json()
+        self.assertGreater(len(rc_data["candidates"]), 0)
+        self.assertIn("does not prove root causation", rc_data["candidates"][0]["caveat"])
+
+    def test_recurrence_insufficient_and_sufficient(self) -> None:
+        low = self.client.post(
+            "/ml/v1/incidents/recurrence-risk",
+            json={"tenantId": "t-1", "pastIncidentCount30d": 1},
+        ).json()
+        self.assertTrue(low["insufficientData"])
+        self.assertIsNone(low["recurrenceProbability"])
+        self.assertEqual(low["riskBand"], "INSUFFICIENT_DATA")
+
+        high = self.client.post(
+            "/ml/v1/incidents/recurrence-risk",
+            json={
+                "tenantId": "t-1",
+                "pastIncidentCount30d": 7,
+                "resolvedCount30d": 4,
+                "meanTimeToResolveMinutes": 90.0,
+                "slaBreachedCount": 3,
+                "reopenedCount": 2,
+                "recentConfigChangesCount": 3,
+                "anomalyCount24h": 5,
+            },
+        ).json()
+        self.assertFalse(high["insufficientData"])
+        self.assertIsNotNone(high["recurrenceProbability"])
+        self.assertEqual(len(high["confidenceInterval"]), 2)
+
+    def test_remediation_never_invents_zero_history_success_rate(self) -> None:
+        res = self.client.post(
+            "/ml/v1/remediation/rank",
+            json={
+                "tenantId": "t-1",
+                "serviceId": "svc-pay",
+                "incidentTitle": "Retry storm and DB pool exhaustion on payment-service",
+                "candidateRunbooks": [
+                    {
+                        "runbookId": "rb-1",
+                        "title": "Reset retry storm and clear db pool",
+                        "markdownSteps": "Disable retry storm flag and reset DB pool",
+                        "serviceId": "svc-pay",
+                        "pastSuccessCount": 0,
+                        "pastFailureCount": 0,
+                    },
+                    {
+                        "runbookId": "rb-2",
+                        "title": "Restart background queue worker",
+                        "markdownSteps": "Drain dead letters",
+                        "serviceId": "svc-worker",
+                        "pastSuccessCount": 2,
+                        "pastFailureCount": 1,
+                    },
+                ],
+            },
+        ).json()
+        self.assertFalse(res["insufficientData"])
+        rb1 = next(x for x in res["rankedActions"] if x["runbookId"] == "rb-1")
+        rb2 = next(x for x in res["rankedActions"] if x["runbookId"] == "rb-2")
+        self.assertEqual(rb1["historicalSampleCount"], 0)
+        self.assertIsNone(rb1["historicalSuccessRate"])
+        self.assertEqual(rb2["historicalSampleCount"], 3)
+        self.assertAlmostEqual(rb2["historicalSuccessRate"], 0.6667, places=4)
+
+    def test_shared_secret_header_enforcement(self) -> None:
+        app.dependency_overrides[get_settings] = lambda: MlSettings(shared_secret="secret-xyz")
+        try:
+            unauth = self.client.get("/ml/v1/models/metadata")
+            self.assertEqual(unauth.status_code, 401)
+            auth = self.client.get("/ml/v1/models/metadata", headers={"X-LiveOps-ML-Secret": "secret-xyz"})
+            self.assertEqual(auth.status_code, 200)
+        finally:
+            app.dependency_overrides.clear()

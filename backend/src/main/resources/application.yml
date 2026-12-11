@@ -57,3 +57,11 @@ liveops:
     cleanup-enabled: ${LIVEOPS_TELEMETRY_CLEANUP_ENABLED:true}
   alerts:
     correlation-window-minutes: ${LIVEOPS_ALERT_CORRELATION_WINDOW_MINUTES:15}
+  ml:
+    enabled: ${LIVEOPS_ML_ENABLED:false}
+    base-url: ${LIVEOPS_ML_URL:http://127.0.0.1:8090}
+    shared-secret: ${LIVEOPS_ML_SHARED_SECRET:}
+    connect-timeout-ms: ${LIVEOPS_ML_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${LIVEOPS_ML_READ_TIMEOUT_MS:6000}
+    circuit-breaker-failure-threshold: ${LIVEOPS_ML_CB_FAILURE_THRESHOLD:3}
+    circuit-breaker-open-seconds: ${LIVEOPS_ML_CB_OPEN_SECONDS:30}

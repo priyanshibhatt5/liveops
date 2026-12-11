@@ -6,12 +6,16 @@ import com.liveops.domain.MonitoredService;
 import com.liveops.modules.alerts.AlertRecord;
 import com.liveops.modules.alerts.AlertRecord.AlertRecordStatus;
 import com.liveops.modules.alerts.AlertRecordRepository;
+import com.liveops.modules.intelligence.MlClientService;
+import com.liveops.modules.intelligence.MlClientService.*;
 import com.liveops.modules.telemetry.MetricSample;
 import com.liveops.modules.telemetry.MetricSampleRepository;
 import com.liveops.repository.MonitoredServiceRepository;
 import com.liveops.service.IncidentService;
 import com.liveops.service.NotFoundException;
 import com.liveops.web.dto.IncidentDtos.IncidentView;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +56,7 @@ public class BaselineAnomalyService {
     private final AlertRecordRepository alertRepository;
     private final IncidentService incidentService;
     private final ObjectMapper objectMapper;
+    private final MlClientService mlClientService;
 
     public BaselineAnomalyService(
             AnomalyDetectionRepository anomalyRepository,
@@ -61,12 +66,26 @@ public class BaselineAnomalyService {
             IncidentService incidentService,
             ObjectMapper objectMapper
     ) {
+        this(anomalyRepository, metricRepository, serviceRepository, alertRepository, incidentService, objectMapper, null);
+    }
+
+    @Autowired
+    public BaselineAnomalyService(
+            AnomalyDetectionRepository anomalyRepository,
+            MetricSampleRepository metricRepository,
+            MonitoredServiceRepository serviceRepository,
+            AlertRecordRepository alertRepository,
+            IncidentService incidentService,
+            ObjectMapper objectMapper,
+            MlClientService mlClientService
+    ) {
         this.anomalyRepository = anomalyRepository;
         this.metricRepository = metricRepository;
         this.serviceRepository = serviceRepository;
         this.alertRepository = alertRepository;
         this.incidentService = incidentService;
         this.objectMapper = objectMapper;
+        this.mlClientService = mlClientService;
     }
 
     /**
@@ -88,6 +107,16 @@ public class BaselineAnomalyService {
                 .findTop50ByTenantIdAndServiceIdAndMetricNameOrderByRecordedAtDesc(tenantId, serviceId, metricName);
         if (recent.size() < MIN_BASELINE_SAMPLES) {
             return Optional.empty();
+        }
+
+        if (mlClientService != null && mlClientService.isMlEnabled() && recent.size() >= 20) {
+            Optional<AnomalyDetectionView> mlResult = tryMlAnomalyDetection(
+                    tenantId, applicationId, serviceId, metricName, observedValue, observedAt, recent, persistNormalResult);
+            if (mlResult.isPresent() || !persistNormalResult) {
+                if (mlResult.isPresent()) {
+                    return mlResult;
+                }
+            }
         }
 
         double sum = 0.0;
@@ -141,6 +170,89 @@ public class BaselineAnomalyService {
             triggerAnomalyAlertAndIncident(tenantId, applicationId, serviceId, metricName, observedValue, zScore, saved);
         }
 
+        return Optional.of(toView(saved));
+    }
+
+    private Optional<AnomalyDetectionView> tryMlAnomalyDetection(
+            UUID tenantId,
+            UUID applicationId,
+            UUID serviceId,
+            String metricName,
+            double observedValue,
+            Instant observedAt,
+            List<MetricSample> recent,
+            boolean persistNormalResult
+    ) {
+        Instant effectiveTime = observedAt != null ? observedAt : Instant.now();
+        List<HistoryPointDto> historyPoints = recent.stream()
+                .map(s -> new HistoryPointDto(
+                        s.getMetricValue(),
+                        s.getRecordedAt() != null ? s.getRecordedAt().toString() : null,
+                        s.getMetricName()))
+                .toList();
+
+        java.util.Map<String, Double> auxFeatures = new java.util.LinkedHashMap<>();
+        List<String> siblingMetrics = metricRepository.findDistinctMetricNames(tenantId, serviceId);
+        for (String sibling : siblingMetrics) {
+            if (sibling.equalsIgnoreCase(metricName) || auxFeatures.size() >= 6) {
+                continue;
+            }
+            List<MetricSample> latest = metricRepository
+                    .findTop50ByTenantIdAndServiceIdAndMetricNameOrderByRecordedAtDesc(tenantId, serviceId, sibling);
+            if (!latest.isEmpty()) {
+                auxFeatures.put(sibling, latest.getFirst().getMetricValue());
+            }
+        }
+
+        String correlationId = MDC.get("correlationId");
+        AnomalyDetectRequestDto mlReq = new AnomalyDetectRequestDto(
+                correlationId != null ? correlationId : UUID.randomUUID().toString(),
+                tenantId.toString(),
+                serviceId.toString(),
+                metricName,
+                recent.getFirst().getUnit(),
+                historyPoints,
+                new HistoryPointDto(observedValue, effectiveTime.toString(), metricName),
+                auxFeatures
+        );
+
+        Optional<AnomalyDetectResponseDto> maybeRes = mlClientService.detectAnomaly(mlReq);
+        if (maybeRes.isEmpty() || maybeRes.get().insufficientData()) {
+            return Optional.empty();
+        }
+
+        AnomalyDetectResponseDto mlRes = maybeRes.get();
+        if (!mlRes.isAnomaly() && !persistNormalResult) {
+            return Optional.empty();
+        }
+
+        String featuresJson = serializeFeatures(Map.of(
+                "observedValue", round4(observedValue),
+                "message", mlRes.message() != null ? mlRes.message() : "",
+                "contributingFeatures", mlRes.contributingFeatures() != null ? mlRes.contributingFeatures() : List.of(),
+                "sampleCount", recent.size()
+        ));
+
+        AnomalyDetection saved = anomalyRepository.save(new AnomalyDetection(
+                UUID.randomUUID(),
+                tenantId,
+                applicationId,
+                serviceId,
+                metricName,
+                round4(mlRes.anomalyScore()),
+                mlRes.isAnomaly(),
+                round4(mlRes.confidence()),
+                mlRes.detectorType() != null ? mlRes.detectorType() : "ISOLATION_FOREST_ML",
+                mlRes.modelVersion() != null ? mlRes.modelVersion() : "ml-v1.0.0",
+                featuresJson,
+                mlRes.fallbackUsed(),
+                effectiveTime
+        ));
+
+        if (mlRes.isAnomaly()) {
+            triggerAnomalyAlertAndIncident(
+                    tenantId, applicationId, serviceId, metricName, observedValue, mlRes.anomalyScore(), saved);
+        }
         return Optional.of(toView(saved));
     }
 

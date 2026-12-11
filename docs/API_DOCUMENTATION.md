@@ -44,12 +44,19 @@
 | Telemetry Alerts (v1) | `POST /api/v1/telemetry/alerts` | `X-LiveOps-Key` + optional `Idempotency-Key` | Authenticated idempotent alert ingestion -> incident lifecycle |
 | Alertmanager v4 (v1) | `POST /api/v1/webhooks/alertmanager/{serviceKey}` | `serviceKey` (+ optional `X-LiveOps-Key` check) | Idempotent Alertmanager v4 webhook (`firing`/`resolved`, deduplicates retries) |
 | Alertmanager API (v1) | `POST /api/v1/webhooks/alertmanager` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Key-authenticated Alertmanager v4 ingestion mapped via `labels.service_key`/`service` |
-| Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/metrics/names`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, metric discovery, alert history, and baseline anomalies |
+| Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/metrics/names`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, metric discovery, alert history, and ML/fallback anomalies |
+| Intelligence (v1) | `GET /api/v1/incidents/{id}/intelligence`, `GET /api/v1/intelligence/models`, `GET /api/v1/intelligence/history` | Authenticated (`tenant_id` isolated) | Retrieve/compute persisted ML/fallback intelligence snapshot, model metadata & history (also mapped at `/api/...`) |
+| Intelligence (v1) | `POST /api/v1/incidents/{id}/intelligence/refresh`, `POST /api/v1/incidents/{id}/intelligence/feedback` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Recompute intelligence snapshot and submit helpful/not-helpful feedback on similar historical matches |
 
 ---
 
-## 3. Planned Phase 4–5 Endpoints (`/api/v1/...`)
-* **ML Intelligence:** `GET /api/v1/incidents/{id}/intelligence`, `POST /api/v1/incidents/{id}/intelligence/feedback`, `/ml/v1/*` service integrations
-* **Remediation Workflow:** `POST /api/v1/incidents/{id}/remediations`, `POST /api/v1/remediations/{id}/approve`, `POST /api/v1/remediations/{id}/execute`
+## 3. Python ML Service Internal Contracts (`ml-service/` — Port `8090` / `18090`)
+Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped payloads built exclusively by Java Spring Boot (zero direct DB access from Python):
+* `GET /health`, `GET /ml/v1/models/metadata`
+* `POST /ml/v1/anomaly/detect`, `POST /ml/v1/fingerprint`, `POST /ml/v1/incidents/similar`, `POST /ml/v1/incidents/root-cause`, `POST /ml/v1/incidents/recurrence-risk`, `POST /ml/v1/remediation/rank`
+
+---
+
+## 4. Planned Phase 5–6 Endpoints (`/api/v1/...`)
 * **Incident-to-Prevention:** `POST /api/v1/incidents/{id}/scenarios/generate`, `GET/PUT /api/v1/scenarios`, `POST /api/v1/scenarios/{id}/approve`, `POST /api/v1/scenarios/{id}/run`, `GET /api/v1/experiments`
 * **Deployments:** `POST /api/v1/deployments/evaluate`, `GET /api/v1/deployments`, `GET/POST /api/v1/deployment-policies`

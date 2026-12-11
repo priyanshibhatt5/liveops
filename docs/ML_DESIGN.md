@@ -27,6 +27,17 @@ The Python FastAPI ML service provides measurable, versioned intelligence capabi
 ---
 
 ## 3. Training & Evaluation Pipeline
-* `ml-service/app/training/generate_dataset.py`: Generates labelled time-series and incident scenarios via controlled fault profiles.
-* `ml-service/app/training/train.py`: Trains `IsolationForest`, `TfidfVectorizer`, and `LogisticRegression`, computes precision/recall/F1 and PR-AUC on held-out test splits, and serializes artifacts + `eval_report.json` under `ml-service/app/models/v1/`.
-* Evaluated honestly in `TESTING.md` and exposed via `GET /ml/v1/models/metadata`.
+* `ml-service/app/training/generate_dataset.py`: Executes 60 isolated `ShopFlowSimulator` episodes across `healthy` and controlled fault profiles (`latency_spike`, `payment_timeout`, `retry_storm`, `db_pool_exhaustion`, `queue_backlog`, `http_500`), assigning strict `episode_id` groups, plus 200 synthetic episode-level recurrence records.
+* `ml-service/app/training/train.py`: Uses `GroupShuffleSplit` on `episode_id` so no episode spans train and test splits, fits `StandardScaler` + `IsolationForest` strictly on healthy observations within training episodes, fits `TfidfVectorizer` and calibrated `LogisticRegression`, and writes `ml-service/app/models/v1/*.joblib` + `eval_report.json` (`syntheticShopFlowEvaluation: true`).
+* **Held-Out Synthetic ShopFlow Benchmark (`ml-v1.0.0`, `eval_report.json`):**
+  * **IsolationForest Anomaly Detection:** `trainEpisodes=42`, `testEpisodes=18`, `testSamples=432`, `testAnomalies=120`, `precision=0.8818`, `recall=0.8083`, `f1=0.8435`, `rocAuc=0.9112`, `prAuc=0.8895`.
+  * **Recurrence Risk Classifier (`LogisticRegression`):** `trainEpisodes=140`, `testEpisodes=60`, `f1=0.9189`, `rocAuc=0.9641`, `brierScore=0.0788`.
+  * **TF-IDF Similarity Vocabulary:** `107` terms.
+* **Caveat:** Evaluation metrics measure held-out synthetic ShopFlow fault-injection episodes, not production tenant traffic. Zero-history remediation runbooks explicitly report `historicalSampleCount=0` and `historicalSuccessRate=null`, and root-cause rankings carry explicit correlational caveats.
+
+---
+
+## 4. Java Integration, Circuit Breaker & Fallbacks (`MlClientService`)
+* **Authentication & Tenant Isolation:** Java enforces JWT/RBAC (`IncidentIntelligenceController`), loads only tenant-scoped entities from PostgreSQL/H2, and forwards requests over HTTP/1.1 (`HttpClient.Version.HTTP_1_1` to avoid Uvicorn `h2c` upgrade rejections) with `X-LiveOps-ML-Secret` and `X-Correlation-Id`.
+* **Timeouts & Circuit Breaker:** Connect timeout `1000ms`, read timeout `6000ms` (allowing lazy scikit-learn artifact load on 4 GB hardware), 1 retry, and an atomic circuit breaker (opens after `3` consecutive failures for `30s`).
+* **Graceful Fallbacks:** When `liveops.ml.enabled=false`, ML returns `insufficientData`, or the circuit breaker opens, `BaselineAnomalyService` uses deterministic `BASELINE_ZSCORE_FALLBACK` (`>= 10` samples), and `MlClientService` falls back cleanly to `java-fallback-v1` (SHA-256 normalized signature, lexical Jaccard matching, topological heuristic scoring, deterministic risk score).

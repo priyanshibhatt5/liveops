@@ -21,6 +21,7 @@ import { AlertsPanel } from './components/AlertsPanel';
 import { ApplicationsPanel } from './components/ApplicationsPanel';
 import { DependencyGraph } from './components/DependencyGraph';
 import { IncidentsPanel } from './components/IncidentsPanel';
+import { IntelligencePanel } from './components/IntelligencePanel';
 import { OverviewBento } from './components/OverviewBento';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -537,6 +538,13 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`nav-pill-btn ${activeTab === 'intelligence' ? 'active' : ''}`}
+            onClick={() => setActiveTab('intelligence')}
+          >
+            Intelligence
+          </button>
+          <button
+            type="button"
             className={`nav-pill-btn ${activeTab === 'applications' ? 'active' : ''}`}
             onClick={() => setActiveTab('applications')}
           >
@@ -726,6 +734,18 @@ export default function App() {
               )
             }
             onRefreshOps={() => void refreshOpsPanels(token)}
+          />
+        )}
+
+        {activeTab === 'intelligence' && token && (
+          <IntelligencePanel
+            token={token}
+            incidents={incidents}
+            selectedIncidentId={selectedIncidentId}
+            canMutate={canMutate}
+            onSelectIncident={(id) => {
+              setSelectedIncidentId(id);
+            }}
           />
         )}
 
