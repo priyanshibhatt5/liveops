@@ -123,21 +123,31 @@ public class DeploymentIntelligenceService {
                 ? connection.getWebhookSecret()
                 : service.getGithubWebhookSecret();
 
-        if (effectiveSecret != null && !effectiveSecret.isBlank()) {
-            try {
-                verifyHmacSignature(effectiveSecret, signatureHeader, rawPayload);
-            } catch (AccessDeniedException ex) {
-                auditService.record(
-                        tenantId,
-                        null,
-                        "github-webhook",
-                        "GITHUB_WEBHOOK_SIGNATURE_INVALID",
-                        "MONITORED_SERVICE",
-                        service.getId().toString(),
-                        "Rejected GitHub webhook event=" + eventType + " due to missing/invalid signature"
-                );
-                throw ex;
-            }
+        if (effectiveSecret == null || effectiveSecret.isBlank()) {
+            auditService.record(
+                    tenantId,
+                    null,
+                    "github-webhook",
+                    "GITHUB_WEBHOOK_SECRET_MISSING",
+                    "MONITORED_SERVICE",
+                    service.getId().toString(),
+                    "Rejected GitHub webhook event=" + eventType + " because no webhook secret is configured"
+            );
+            throw new AccessDeniedException("GitHub webhook secret must be configured before accepting webhook deliveries");
+        }
+        try {
+            verifyHmacSignature(effectiveSecret, signatureHeader, rawPayload);
+        } catch (AccessDeniedException ex) {
+            auditService.record(
+                    tenantId,
+                    null,
+                    "github-webhook",
+                    "GITHUB_WEBHOOK_SIGNATURE_INVALID",
+                    "MONITORED_SERVICE",
+                    service.getId().toString(),
+                    "Rejected GitHub webhook event=" + eventType + " due to missing/invalid signature"
+            );
+            throw ex;
         }
 
         JsonNode root;
@@ -818,6 +828,8 @@ public class DeploymentIntelligenceService {
 
         if (policy.blockOnFailedExperiment() && anyExperimentFailed) {
             blockReasons.add("Policy '" + policy.name() + "' blocks release when an executed regression experiment fails verification");
+        } else if (anyExperimentFailed) {
+            warnReasons.add("One or more regression experiments failed verification criteria");
         }
         if (detScore >= policy.blockRiskThreshold() && (!matchedIncidents.isEmpty() || highConfigChanges > 0 || activeAnomalies > 0)) {
             blockReasons.add("Concrete failure risk score (" + finalScore + ") reached block threshold (" + policy.blockRiskThreshold() + ")");

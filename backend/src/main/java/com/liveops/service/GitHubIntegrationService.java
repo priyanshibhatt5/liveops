@@ -65,7 +65,10 @@ public class GitHubIntegrationService {
                 && authenticatedActor.tenantId().equals(service.getTenantId())
                 && authenticatedActor.role() != Role.VIEWER;
 
-        if (!authorizedTenantActor && service.getGithubWebhookSecret() != null && !service.getGithubWebhookSecret().isBlank()) {
+        if (!authorizedTenantActor) {
+            if (service.getGithubWebhookSecret() == null || service.getGithubWebhookSecret().isBlank()) {
+                throw new AccessDeniedException("GitHub webhook secret is required for unauthenticated webhook deliveries");
+            }
             verifyHmacSignature(service.getGithubWebhookSecret(), signatureHeader, rawPayload);
         }
 

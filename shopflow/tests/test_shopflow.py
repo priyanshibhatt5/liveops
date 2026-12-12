@@ -150,7 +150,7 @@ class ShopFlowDemoTests(unittest.TestCase):
         am_payloads = [item[2] for item in captured if "/api/v1/webhooks/alertmanager/" in item[0]]
         self.assertEqual(["firing", "resolved"], [p["status"] for p in am_payloads])
         for url, hdrs, _ in captured:
-            if "/api/v1/telemetry/" in url:
+            if "/api/v1/telemetry/" in url or "/api/v1/webhooks/alertmanager/" in url:
                 self.assertEqual("lo_live_test_key_12345", hdrs.get("x-liveops-key"))
 
 

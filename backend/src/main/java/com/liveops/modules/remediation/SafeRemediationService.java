@@ -270,6 +270,9 @@ public class SafeRemediationService {
 
         txTemplate.executeWithoutResult(status -> {
             RemediationExecution locked = executionRepository.findByIdAndTenantId(executionId, tenantId).orElseThrow();
+            if (locked.getStatus() != RemediationStatus.PENDING_APPROVAL) {
+                throw new BadRequestException("Only PENDING_APPROVAL remediations can be approved (status=" + locked.getStatus() + ")");
+            }
             locked.approve(principal.userId(), principal.email(), req != null ? req.comment() : null, now);
             locked.updateProgress(locked.getAttemptCount(), locked.getBeforeHealthJson(), writeJson(logs));
             executionRepository.save(locked);
@@ -594,7 +597,7 @@ public class SafeRemediationService {
             logs.add(new RemediationLogEntry(Instant.now(), "BEFORE_HEALTH", "INFO",
                     "Capturing pre-remediation health state on " + component));
             beforeHealth = remediationExecutor.probeHealth(targetBaseUrl, component, cancelled::get);
-            persistProgress(executionId, attempts, beforeHealth, logs);
+            persistProgress(executionId, tenantId, attempts, beforeHealth, logs);
 
             if (cancelled.get()) {
                 throw new InterruptedException("Cancelled before action execution");
@@ -676,13 +679,16 @@ public class SafeRemediationService {
             errorMessage = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
             logs.add(new RemediationLogEntry(Instant.now(), "ERROR", "ERROR", errorMessage));
         } finally {
+            runningHandles.remove(executionId);
             boolean wasInterrupted = Thread.interrupted();
             if (afterHealth == null && !wasInterrupted && !timedOut.get() && !cancelled.get()) {
                 afterHealth = remediationExecutor.probeHealth(targetBaseUrl, component, () -> false);
             }
 
-            final RemediationStatus commitStatus = timedOut.get() ? RemediationStatus.TIMED_OUT
-                    : (cancelled.get() ? RemediationStatus.CANCELLED : finalStatus);
+            final RemediationStatus commitStatus = (finalStatus == RemediationStatus.COMPLETED && recoveryVerified)
+                    ? RemediationStatus.COMPLETED
+                    : (timedOut.get() ? RemediationStatus.TIMED_OUT
+                            : (cancelled.get() ? RemediationStatus.CANCELLED : finalStatus));
             final int commitAttempts = attempts;
             final boolean commitCmdOk = cmdSucceeded;
             final boolean commitRecovOk = recoveryVerified;
@@ -753,11 +759,12 @@ public class SafeRemediationService {
 
     private void persistProgress(
             UUID executionId,
+            UUID tenantId,
             int attemptCount,
             MetricSnapshotView before,
             List<RemediationLogEntry> logs
     ) {
-        txTemplate.executeWithoutResult(status -> executionRepository.findById(executionId).ifPresent(exec -> {
+        txTemplate.executeWithoutResult(status -> executionRepository.findByIdAndTenantId(executionId, tenantId).ifPresent(exec -> {
             exec.updateProgress(
                     attemptCount,
                     before != null ? writeJson(before) : exec.getBeforeHealthJson(),

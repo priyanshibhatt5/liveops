@@ -225,6 +225,27 @@ class DeploymentIntelligenceIntegrationTest {
                 }
                 """;
 
+        // Service with NO webhook secret rejects unauthenticated external GitHub webhook calls -> 403 Forbidden
+        ServiceView noSecretSvc = api.post().uri("/api/services")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new CreateServiceRequest(
+                        "no-secret-service",
+                        mockBaseUrl() + "/components/order-service/health",
+                        60,
+                        2,
+                        "acme/no-secret",
+                        null
+                ))
+                .retrieve()
+                .body(ServiceView.class);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(HttpClientErrorException.class, () ->
+                client(null).post().uri("/api/v1/webhooks/github/" + noSecretSvc.serviceKey())
+                        .header("X-GitHub-Event", "push")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"ref\":\"refs/heads/main\",\"repository\":{\"full_name\":\"acme/no-secret\"}}")
+                        .retrieve()
+                        .toBodilessEntity()).getStatusCode());
+
         // 1. Invalid HMAC signature -> 403 Forbidden
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(HttpClientErrorException.class, () ->
                 client(null).post().uri("/api/v1/webhooks/github/" + svc.serviceKey())
@@ -484,6 +505,29 @@ class DeploymentIntelligenceIntegrationTest {
         assertTrue(blockedAssessment.experimentsActuallyExecuted());
         assertEquals(DeploymentDecision.BLOCK, blockedAssessment.decision());
         assertNotEquals("PASSED", blockedAssessment.experimentResults().get(0).outcome());
+
+        // Permissive policy (blockOnFailedExperiment=false, extreme warn/block thresholds) STILL never produces PASS on a failed experiment
+        api.post().uri("/api/v1/deployments/policies")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new DeploymentPolicyRequest("Permissive Safety Check", paymentSvc.id(), 94, 99, true, false, false, false, true, 3, true))
+                .retrieve().body(DeploymentPolicyView.class);
+        DeploymentAssessmentView nonPassing = api.post().uri("/api/v1/deployments/evaluate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new EvaluateDeploymentRequest(
+                        paymentSvc.id(),
+                        "acme/payments",
+                        44,
+                        "sha-still-bad",
+                        "v2.2.1-rc1",
+                        "PULL_REQUEST",
+                        "STAGING",
+                        List.of("services/payment/retry-policy.yml"),
+                        mockBaseUrl()
+                ))
+                .retrieve()
+                .body(DeploymentAssessmentView.class);
+        assertNotEquals(DeploymentDecision.PASS, nonPassing.decision());
+        assertEquals(DeploymentDecision.BLOCK, nonPassing.decision());
 
         // ENGINEER role cannot modify release policies (ADMIN/OWNER only -> 403 Forbidden)
         api.post().uri("/api/v1/organizations/current/members")

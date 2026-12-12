@@ -8,7 +8,6 @@ import com.liveops.security.LiveOpsPrincipal;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,15 +36,13 @@ public class AlertIngestionController {
 
     @PostMapping("/api/v1/webhooks/alertmanager/{serviceKey}")
     @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize("hasRole('INGESTION')")
     public AlertmanagerIngestResponse ingestAlertmanagerByServiceKey(
             @PathVariable String serviceKey,
-            Authentication authentication,
+            @AuthenticationPrincipal ApiKeyPrincipal principal,
             @Valid @RequestBody AlertmanagerWebhookRequest payload
     ) {
-        ApiKeyPrincipal keyPrincipal = (authentication != null && authentication.getPrincipal() instanceof ApiKeyPrincipal akp)
-                ? akp
-                : null;
-        return alertService.ingestAlertmanagerWebhook(serviceKey, keyPrincipal, payload);
+        return alertService.ingestAlertmanagerWebhook(serviceKey, principal, payload);
     }
 
     @PostMapping("/api/v1/webhooks/alertmanager")

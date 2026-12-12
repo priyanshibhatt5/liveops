@@ -530,12 +530,17 @@ export const api = {
       description?: string;
       severity: IncidentSeverity;
       fingerprint?: string;
-    }
+    },
+    token?: string
   ) =>
-    request<IncidentView>(`/api/webhooks/alerts/${serviceKey}`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    request<IncidentView>(
+      `/api/webhooks/alerts/${serviceKey}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token
+    ),
 
   analytics: (token: string) =>
     request<AnalyticsView>('/api/analytics', {}, token),

@@ -62,15 +62,20 @@ Include `liveops.service_id`, `liveops.service_key`, or `service.name` in `resou
 - **Direct Exposition Push:** `POST /api/v1/telemetry/prometheus/{serviceId}` (`Content-Type: text/plain`) with `X-LiveOps-Key`.
 
 ### Option D — Prometheus Alertmanager Webhook v4
-Point Alertmanager receivers at:
+Point Alertmanager receivers at LiveOps with an application API key (`lo_live_...`) passed either via `X-LiveOps-Key` or Alertmanager's built-in `http_config.authorization` Bearer header:
 ```yaml
 receivers:
   - name: liveops-critical
     webhook_configs:
       - url: 'http://localhost:8080/api/v1/webhooks/alertmanager/<SERVICE_KEY>'
         send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: '<RAW_X_LIVEOPS_KEY>'
 ```
-LiveOps deduplicates repeated webhook retries via `(tenant_id, idempotency_key)` and automatically closes matching active incidents when `status: "resolved"` arrives.
+*(Custom callers may also authenticate with `-H "X-LiveOps-Key: <RAW_X_LIVEOPS_KEY>"` on `/api/v1/webhooks/alertmanager/<SERVICE_KEY>` or `/api/v1/webhooks/alertmanager`.)*
+LiveOps rejects unauthenticated/invalid keys with `401`, cross-tenant/cross-app keys with `403`, deduplicates retries via `(tenant_id, idempotency_key)`, and closes matching active incidents when `status: "resolved"` arrives.
 
 ---
 

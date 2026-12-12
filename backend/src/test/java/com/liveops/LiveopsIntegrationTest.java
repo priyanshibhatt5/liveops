@@ -96,9 +96,50 @@ class LiveopsIntegrationTest {
         assertNotNull(service);
         assertTrue(service.serviceKey().startsWith("svc_"));
 
-        // 4. Fire 2 identical webhook alerts -> should deduplicate into 1 incident with alertCount = 2
+        // 4. Unauthenticated, invalid API key, cross-tenant & VIEWER calls on /api/webhooks/alerts/{serviceKey} are rejected
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(HttpClientErrorException.class, () ->
+                http.post()
+                        .uri("/api/webhooks/alerts/" + service.serviceKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(new WebhookAlertRequest("Unauth probe", "Should fail", IncidentSeverity.HIGH, "unauth-fp"))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
+
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(HttpClientErrorException.class, () ->
+                http.post()
+                        .uri("/api/webhooks/alerts/" + service.serviceKey())
+                        .header("X-LiveOps-Key", "lo_live_invalid_secret_key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(new WebhookAlertRequest("Bad key probe", "Should fail", IncidentSeverity.HIGH, "badkey-fp"))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
+
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(HttpClientErrorException.class, () ->
+                http.post()
+                        .uri("/api/webhooks/alerts/" + service.serviceKey())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantBAdmin.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(new WebhookAlertRequest("Cross-tenant probe", "Should fail", IncidentSeverity.HIGH, "idor-fp"))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
+
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(HttpClientErrorException.class, () ->
+                http.post()
+                        .uri("/api/webhooks/alerts/" + service.serviceKey())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerAuth.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(new WebhookAlertRequest("Viewer probe", "Should fail", IncidentSeverity.HIGH, "viewer-fp"))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
+
+        // 5. Authenticated Tenant A owner fires 2 identical webhook alerts -> deduplicate into 1 incident with alertCount = 2
         ResponseEntity<IncidentView> firstWebhook = http.post()
                 .uri("/api/webhooks/alerts/" + service.serviceKey())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantAAdmin.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new WebhookAlertRequest("High 5xx rate", "Checkout returning 503", IncidentSeverity.CRITICAL, "checkout-503"))
                 .retrieve()
@@ -110,6 +151,7 @@ class LiveopsIntegrationTest {
 
         IncidentView secondWebhook = http.post()
                 .uri("/api/webhooks/alerts/" + service.serviceKey())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tenantAAdmin.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new WebhookAlertRequest("High 5xx rate", "Still failing", IncidentSeverity.CRITICAL, "checkout-503"))
                 .retrieve()

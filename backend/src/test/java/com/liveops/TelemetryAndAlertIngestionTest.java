@@ -231,12 +231,31 @@ class TelemetryAndAlertIngestionTest {
 
         HttpClientErrorException malformedJson = assertThrows(HttpClientErrorException.class, () ->
                 http.post().uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                        .header("X-LiveOps-Key", keyA1.rawKey())
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{invalid-json")
                         .retrieve()
                         .toBodilessEntity()
         );
         assertEquals(HttpStatus.BAD_REQUEST, malformedJson.getStatusCode());
+
+        // Missing or invalid credentials on Alertmanager webhook -> 401 Unauthorized
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(HttpClientErrorException.class, () ->
+                http.post().uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(firingAlertmanagerPayload("UnauthAm", "fp-unauth-am", "2026-12-11T10:00:00Z", null))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
+
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(HttpClientErrorException.class, () ->
+                http.post().uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer lo_live_bogus_alertmanager_key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(firingAlertmanagerPayload("BadBearerAm", "fp-bad-bearer-am", "2026-12-11T10:00:00Z", null))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
 
         // 5. Unknown monitored service -> 404 Not Found
         UUID unknownSvc = UUID.randomUUID();
@@ -252,6 +271,7 @@ class TelemetryAndAlertIngestionTest {
 
         HttpClientErrorException unknownWebhookKey = assertThrows(HttpClientErrorException.class, () ->
                 http.post().uri("/api/v1/webhooks/alertmanager/svc_does_not_exist")
+                        .header("X-LiveOps-Key", keyA1.rawKey())
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(firingAlertmanagerPayload("UnknownSvc", "fp-unknown", "2026-12-11T10:00:00Z", null))
                         .retrieve()
@@ -293,12 +313,31 @@ class TelemetryAndAlertIngestionTest {
 
         HttpClientErrorException crossTenantWebhookLabel = assertThrows(HttpClientErrorException.class, () ->
                 http.post().uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                        .header("X-LiveOps-Key", keyA1.rawKey())
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(firingAlertmanagerPayload("CrossTenant", "fp-cross", "2026-12-11T10:00:00Z", svcB.serviceKey()))
                         .retrieve()
                         .toBodilessEntity()
         );
         assertEquals(HttpStatus.FORBIDDEN, crossTenantWebhookLabel.getStatusCode());
+
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(HttpClientErrorException.class, () ->
+                http.post().uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                        .header("X-LiveOps-Key", keyB.rawKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(firingAlertmanagerPayload("CrossTenantHeader", "fp-cross-hdr", "2026-12-11T10:00:00Z", null))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
+
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(HttpClientErrorException.class, () ->
+                http.post().uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                        .header("X-LiveOps-Key", keyA2.rawKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(firingAlertmanagerPayload("CrossAppHeader", "fp-cross-app", "2026-12-11T10:00:00Z", null))
+                        .retrieve()
+                        .toBodilessEntity()
+        ).getStatusCode());
 
         // Tenant B cannot query Tenant A telemetry
         HttpClientErrorException crossTenantQuery = assertThrows(HttpClientErrorException.class, () ->
@@ -347,6 +386,7 @@ class TelemetryAndAlertIngestionTest {
 
         AlertmanagerIngestResponse amFiring = http.post()
                 .uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                .header("X-LiveOps-Key", keyA1.rawKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(firingAlertmanagerPayload("DbPoolExhaustion", amFingerprint, startsAt, null))
                 .retrieve()
@@ -357,9 +397,10 @@ class TelemetryAndAlertIngestionTest {
         UUID amIncidentId = amFiring.alerts().getFirst().incidentId();
         assertNotNull(amIncidentId);
 
-        // Retrying the exact same Alertmanager firing delivery does NOT create duplicate records or inflate alertCount
+        // Retrying the exact same Alertmanager firing delivery (also testing Prometheus Alertmanager Bearer header support) does NOT create duplicates
         AlertmanagerIngestResponse amDuplicateRetry = http.post()
                 .uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + keyA1.rawKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(firingAlertmanagerPayload("DbPoolExhaustion", amFingerprint, startsAt, null))
                 .retrieve()
@@ -373,6 +414,7 @@ class TelemetryAndAlertIngestionTest {
         // Resolved Alertmanager webhook closes the active Incident and records the RESOLVED transition
         AlertmanagerIngestResponse amResolved = http.post()
                 .uri("/api/v1/webhooks/alertmanager/" + svcA1.serviceKey())
+                .header("X-LiveOps-Key", keyA1.rawKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(resolvedAlertmanagerPayload("DbPoolExhaustion", amFingerprint, startsAt, endsAt))
                 .retrieve()

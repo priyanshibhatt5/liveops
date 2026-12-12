@@ -775,7 +775,7 @@ public class RegressionScenarioService {
             logs.add(new ExecutionLogEntry(Instant.now(), "PRECONDITION", "INFO",
                     "Capturing baseline health and metrics on " + component));
             before = faultExecutor.probeTarget(targetBaseUrl, component, 2, 1, cancelled::get);
-            persistProgress(executionId, logs, before, null);
+            persistProgress(executionId, tenantId, logs, before, null);
 
             if (cancelled.get()) {
                 throw new InterruptedException("Experiment cancelled during precondition phase");
@@ -820,7 +820,7 @@ public class RegressionScenarioService {
                     "Sending " + boundedProbes + " bounded probes to measure failure reproduction"));
             during = faultExecutor.probeTarget(
                     targetBaseUrl, component, boundedProbes, resourceLimits.maxConcurrentProbes(), cancelled::get);
-            persistProgress(executionId, logs, before, during);
+            persistProgress(executionId, tenantId, logs, before, during);
             logs.add(new ExecutionLogEntry(Instant.now(), "PROBE", "INFO",
                     "During-fault metrics: errorRate=" + during.errorRatePct()
                             + "%, latency=" + during.avgLatencyMs() + "ms, dbPool=" + during.dbPoolUsagePct()
@@ -951,11 +951,12 @@ public class RegressionScenarioService {
 
     private void persistProgress(
             UUID executionId,
+            UUID tenantId,
             List<ExecutionLogEntry> logs,
             MetricSnapshotView before,
             MetricSnapshotView during
     ) {
-        txTemplate.executeWithoutResult(status -> executionRepository.findById(executionId).ifPresent(exec -> {
+        txTemplate.executeWithoutResult(status -> executionRepository.findByIdAndTenantId(executionId, tenantId).ifPresent(exec -> {
             exec.updateProgress(
                     writeJson(logs),
                     before != null ? writeJson(before) : exec.getBeforeMetricsJson(),

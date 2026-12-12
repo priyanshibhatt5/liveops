@@ -210,6 +210,14 @@ docker compose --profile demo --profile observability up --build
 - **API Docs (Swagger UI):** `http://localhost:8080/swagger-ui.html`
 - **Actuator Health & Prometheus:** `http://localhost:8080/actuator/health`, `http://localhost:8080/actuator/prometheus`
 
+### Clean Shutdown
+- **Local Mode:** Press `Ctrl+C` in each active service terminal (`uvicorn`, `mvnw.cmd`, `npm run dev`). On Windows, terminate any detached Java/Node/Python processes started via `start-local.ps1` using Task Manager or `Stop-Process` on the launched window PIDs.
+- **Docker Compose Mode:**
+  ```bash
+  docker compose --profile demo --profile observability down
+  ```
+  *(Append `-v` only if you intentionally want to wipe local PostgreSQL persistent volumes.)*
+
 ---
 
 ## Verification & Test Coverage
@@ -218,10 +226,10 @@ All suites below have been executed directly in this repository:
 
 | Component | Command | Observed Result |
 | --- | --- | --- |
-| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 29, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:00 min`). Covers Identity, RBAC & Fail-Closed Production Secret Validation / Key Rotation, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
-| **Frontend (`frontend/`)** | `npm test && npm run build && npm run test:e2e` | `3/3` unit/contract tests (`815.03ms`), `tsc -b && vite build` (`✓ built in 7.77s`), and **Playwright Chrome E2E (`1 passed` in `25.8s` / `1.3m` total)** covering registration/login, apps/services, alerts/incidents, live STOMP chat/notes, remediation approval, regression verification & deployment risk. |
-| **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 13 tests in 9.608s - OK` (`ml-v1.1.0`: `Hybrid IsolationForest + OneClassSVM` achieving `1.0000` `queue_backlog` recall on held-out episodes, gradual queue tolerance `q<=4`, production auth guard, clustering, recurrence & release risk). |
-| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 5 tests in 0.418s - OK` (component health, Prometheus metrics, `SHOPFLOW_ENV=production` fault guard, controlled fault injection, allowlisted remediation & reset). |
+| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 29, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:07 min`). Covers Identity, RBAC & Fail-Closed Production Secret Validation / Key Rotation, Multi-Tenant Isolation, Authenticated Telemetry/Alertmanager Webhooks, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
+| **Frontend (`frontend/`)** | `npm test && npm run build && npm run test:e2e` | `3/3` unit/contract tests (`1454.38ms`), `tsc -b && vite build` (`✓ built in 19.54s`), and **Playwright Chrome E2E (`1 passed` in `1.0m` / `2.1m` total)** covering registration/login, apps/services, alerts/incidents, live STOMP chat/notes, remediation approval, regression verification, deployment risk, & all secondary panels. |
+| **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 14 tests in 4.271s - OK` (`ml-v1.1.0`: `Hybrid IsolationForest + OneClassSVM` achieving `1.0000` `queue_backlog` recall on held-out episodes, gradual queue tolerance `q<=4`, production auth guard, auto-recovery on pickle mismatch, clustering, recurrence & release risk). |
+| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 5 tests in 0.407s - OK` (component health, Prometheus metrics, `SHOPFLOW_ENV=production` fault guard, controlled fault injection, `X-LiveOps-Key`-authenticated Alertmanager shipping, & reset). |
 | **Full 23-Step E2E** | Cross-stack (`:18080` / `:18090` / `:18095`) | `23/23` closed-loop steps passed (org/ShopFlow registration, `payment_timeout` injection, ML `IsolationForest`, idempotent Alertmanager auto-incident, 2-session STOMP collaboration, approval-gated remediation & health recovery, regression scenario verification, signed GitHub PR release risk `WARNING`). See [TESTING.md](docs/TESTING.md). |
 
 ---

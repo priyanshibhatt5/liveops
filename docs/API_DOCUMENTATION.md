@@ -4,7 +4,7 @@
 * **Base Paths:** Existing endpoints remain active at `/api/...`; new Phase 2+ contracts are versioned under `/api/v1/...` (with OpenAPI/Swagger UI at `/swagger-ui.html`).
 * **Authentication:**
   * User endpoints: `Authorization: Bearer <JWT>` (extracts `LiveOpsPrincipal(userId, tenantId, email, fullName, role)`).
-  * Telemetry/Alert ingestion endpoints: `X-LiveOps-Key: <apiKey>` (or public service webhook key `serviceKey` / HMAC-SHA256 for GitHub).
+  * Telemetry/Alert ingestion & Alertmanager webhooks: `X-LiveOps-Key: <apiKey>` (or Alertmanager `Authorization: Bearer <apiKey>`) scoped to the owning organization/application (`401` on missing/invalid key, `403` on cross-tenant/cross-app key). GitHub webhooks require configured `X-Hub-Signature-256` (`HMAC-SHA256`) for external deliveries or an authenticated non-`VIEWER` organization JWT.
 * **Error Format:** JSON payload `{ "timestamp", "status", "error", "message", "correlationId" }`.
 * **Correlation:** `X-Correlation-Id` accepted on ingress or generated per request and propagated in logs + responses.
 
@@ -26,8 +26,8 @@
 | Incidents | `POST /api/incidents`, `/{id}/acknowledge`, `/{id}/investigate`, `/{id}/assign`, `/{id}/resolve`, `/{id}/reopen`, `/{id}/notes`, `/{id}/chat` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Validated state-machine lifecycle transitions, assignment & idempotent `clientMessageId` notes/chat |
 | Incident Room (v1) | `GET /api/v1/incidents/{id}/room?after=`, `POST .../room/{join,leave,heartbeat}`, `PUT .../room/shared-notes` | Authenticated / Mutate for notes (`409` on version conflict) | Room state/reconnect delta sync, participant presence & optimistic-locked shared notes (also mapped at `/api/...` & STOMP `/app/incidents/{id}/*` — see [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md)) |
 | Alerts Query (v1) | `GET /api/v1/alerts?serviceId=&status=&severity=&limit=`, `GET /api/v1/alerts/{alertId}` | Authenticated (`tenant_id` isolated) | Filterable alert list & detailed metadata/labels/incident links |
-| Webhooks | `POST /api/webhooks/alerts/{serviceKey}` | `serviceKey` | Alert ingestion + dedup |
-| GitHub | `POST /api/webhooks/github/{serviceKey}` | HMAC-SHA256 | Push & PR ingestion |
+| Webhooks | `POST /api/webhooks/alerts/{serviceKey}` | `X-LiveOps-Key` or Organization JWT (`ENGINEER+`) | Authenticated alert ingestion + dedup (`401`/`403` if missing/cross-tenant) |
+| GitHub | `POST /api/webhooks/github/{serviceKey}` | `X-Hub-Signature-256` HMAC (required if external) or Org JWT (`ENGINEER+`) | Push & PR ingestion |
 | GitHub | `GET /api/github/activities`, `GET /api/services/{id}/github` | Authenticated | Recent repo activity |
 | Runbooks | `GET /api/runbooks`, `POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/runbooks/{id}/execute` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Runbook management & run |
 | Operations | `GET /api/analytics`, `GET /api/outbox`, `POST /api/outbox/relay`, `GET /api/outbox/dead-letters`, `POST /api/outbox/dead-letters/{id}/replay`, `GET /api/notifications`, `POST /api/presence/heartbeat`, `GET /api/presence` | Authenticated / `ADMIN` for relay & replay | Metrics, outbox, DLQ replay, presence |
@@ -43,7 +43,7 @@
 | Telemetry Prom (v1) | `POST /api/v1/telemetry/prometheus/{serviceId}` | `X-LiveOps-Key` (`ROLE_INGESTION`, `text/plain`) | Prometheus 0.0.4 exposition text parser & batch ingestion |
 | Telemetry Logs (v1) | `POST /api/v1/telemetry/logs`, `POST /api/v1/telemetry/logs/batch` | `X-LiveOps-Key` (`ROLE_INGESTION`, rate-limited) | Single & chunked batch structured log ingestion (`202` / `207` partial errors) |
 | Telemetry Alerts (v1) | `POST /api/v1/telemetry/alerts` | `X-LiveOps-Key` + optional `Idempotency-Key` | Authenticated idempotent alert ingestion -> incident lifecycle |
-| Alertmanager v4 (v1) | `POST /api/v1/webhooks/alertmanager/{serviceKey}` | `serviceKey` (+ optional `X-LiveOps-Key` check) | Idempotent Alertmanager v4 webhook (`firing`/`resolved`, deduplicates retries) |
+| Alertmanager v4 (v1) | `POST /api/v1/webhooks/alertmanager/{serviceKey}` | `X-LiveOps-Key` or `Authorization: Bearer lo_live_...` (`ROLE_INGESTION`) | Key-authenticated, idempotent Alertmanager v4 webhook (`firing`/`resolved`, deduplicates retries) |
 | Alertmanager API (v1) | `POST /api/v1/webhooks/alertmanager` | `X-LiveOps-Key` (`ROLE_INGESTION`) | Key-authenticated Alertmanager v4 ingestion mapped via `labels.service_key`/`service` |
 | Telemetry Query (v1) | `GET /api/v1/telemetry/metrics`, `GET /api/v1/telemetry/metrics/names`, `GET /api/v1/telemetry/logs`, `GET /api/v1/telemetry/alerts`, `GET /api/v1/telemetry/anomalies` | Authenticated (`tenant_id` isolated) | Time-range metric/log retrieval, metric discovery, alert history, and ML/fallback anomalies |
 | Intelligence (v1) | `GET /api/v1/incidents/{id}/intelligence`, `GET /api/v1/intelligence/models`, `GET /api/v1/intelligence/history` | Authenticated (`tenant_id` isolated) | Retrieve/compute persisted ML/fallback intelligence snapshot, model metadata & history (also mapped at `/api/...`) |
@@ -69,5 +69,13 @@ Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped
 
 ---
 
-## 4. Next Planned Endpoints
+## 4. Legacy Webhook Caller Migration Guide
+Unauthenticated webhook requests to `POST /api/webhooks/alerts/{serviceKey}` and `POST /api/v1/webhooks/alertmanager/{serviceKey}` are now **rejected (`401 Unauthorized`)**:
+1. **Alertmanager (`POST /api/v1/webhooks/alertmanager/{serviceKey}`):** Issue an Application Ingestion API Key (`lo_live_...`) via `POST /api/v1/applications/{appId}/api-keys`, then pass it via `X-LiveOps-Key: <rawKey>` or configure Prometheus Alertmanager's native HTTP Bearer authorization (`http_config: { authorization: { type: Bearer, credentials: '<rawKey>' } }`).
+2. **Alert Webhooks (`POST /api/webhooks/alerts/{serviceKey}`):** Send either `X-LiveOps-Key: <rawKey>` (matching the service's application/organization) or a tenant user `Authorization: Bearer <JWT>` (`ORGANIZATION_OWNER`, `ADMIN`, or `ENGINEER`). Cross-tenant callers and `VIEWER` accounts are rejected with `403 Forbidden`.
+3. **GitHub Webhooks (`POST /api/webhooks/github/{serviceKey}` & `POST /api/v1/webhooks/github/{serviceKey}`):** Configure a non-blank webhook secret on the monitored service / GitHub connection so external GitHub deliveries include valid `X-Hub-Signature-256`; unconfigured external calls return `403 Forbidden`.
+
+---
+
+## 5. Next Planned Endpoints
 * Multi-stage canary promotion webhooks & automated rollback rules

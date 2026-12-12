@@ -179,37 +179,37 @@ public class AlertIngestionService {
 
     public AlertmanagerIngestResponse ingestAlertmanagerWebhook(
             String serviceKey,
-            ApiKeyPrincipal optionalKeyPrincipal,
+            ApiKeyPrincipal keyPrincipal,
             AlertmanagerWebhookRequest payload
     ) {
+        if (keyPrincipal == null) {
+            throw new AccessDeniedException("Valid ingestion API key (X-LiveOps-Key) is required for Alertmanager webhooks");
+        }
         validateAlertmanagerEnvelope(payload);
 
         MonitoredService primaryService = serviceRepository.findByServiceKey(serviceKey)
                 .orElseThrow(() -> new NotFoundException("Unknown service webhook key"));
 
-        if (optionalKeyPrincipal != null) {
-            if (!optionalKeyPrincipal.tenantId().equals(primaryService.getTenantId())
-                    || !Objects.equals(optionalKeyPrincipal.applicationId(), primaryService.getApplicationId())) {
-                auditService.record(
-                        optionalKeyPrincipal.tenantId(),
-                        optionalKeyPrincipal.keyId(),
-                        "api-key:" + optionalKeyPrincipal.keyPrefix(),
-                        "INGESTION_OWNERSHIP_DENIED",
-                        "MONITORED_SERVICE",
-                        primaryService.getId().toString(),
-                        "X-LiveOps-Key does not own webhook serviceKey " + serviceKey
-                );
-                throw new AccessDeniedException("API key does not own target webhook service");
-            }
+        boolean tenantMismatch = !keyPrincipal.tenantId().equals(primaryService.getTenantId());
+        boolean appMismatch = primaryService.getApplicationId() != null
+                && !Objects.equals(keyPrincipal.applicationId(), primaryService.getApplicationId());
+        if (tenantMismatch || appMismatch) {
+            auditService.record(
+                    keyPrincipal.tenantId(),
+                    keyPrincipal.keyId(),
+                    "api-key:" + keyPrincipal.keyPrefix(),
+                    "INGESTION_OWNERSHIP_DENIED",
+                    "MONITORED_SERVICE",
+                    primaryService.getId().toString(),
+                    "X-LiveOps-Key does not own webhook serviceKey " + serviceKey
+            );
+            throw new AccessDeniedException("API key does not own target webhook service");
         }
 
         List<PreparedAlert> prepared = prepareAlertmanagerAlerts(
-                payload, primaryService.getTenantId(), optionalKeyPrincipal != null ? optionalKeyPrincipal.applicationId() : null, primaryService);
+                payload, primaryService.getTenantId(), keyPrincipal.applicationId(), primaryService);
 
-        return executePreparedAlerts(
-                prepared,
-                optionalKeyPrincipal != null ? "api-key:" + optionalKeyPrincipal.keyPrefix() : "Alertmanager"
-        );
+        return executePreparedAlerts(prepared, "api-key:" + keyPrincipal.keyPrefix());
     }
 
     public AlertmanagerIngestResponse ingestAlertmanagerViaApiKey(

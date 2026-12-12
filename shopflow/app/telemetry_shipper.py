@@ -164,7 +164,7 @@ class ShopFlowTelemetryShipper:
                 )
                 logs_status = r_l.status_code
 
-            alert_events = await self._sync_fault_alerts(http, snap, now)
+            alert_events = await self._sync_fault_alerts(http, snap, now, headers)
             summary = {
                 "skipped": False,
                 "metricsSent": len(metric_items),
@@ -182,7 +182,7 @@ class ShopFlowTelemetryShipper:
             if owns_client:
                 await http.aclose()
 
-    async def _sync_fault_alerts(self, http: httpx.AsyncClient, snap: dict, now: str) -> int:
+    async def _sync_fault_alerts(self, http: httpx.AsyncClient, snap: dict, now: str, headers: dict[str, str]) -> int:
         dispatches = 0
         # Resolve alerts whose fault has cleared
         current_faults = set(snap["activeFaults"])
@@ -203,7 +203,11 @@ class ShopFlowTelemetryShipper:
                             "annotations": {"summary": f"{alert_name} cleared on {comp}"},
                         }],
                     }
-                    await http.post(f"{self.settings.liveops_url}/api/v1/webhooks/alertmanager/{svc_key}", json=payload)
+                    await http.post(
+                        f"{self.settings.liveops_url}/api/v1/webhooks/alertmanager/{svc_key}",
+                        headers=headers,
+                        json=payload,
+                    )
                     dispatches += 1
                 del self._active_alert_fingerprints[fp]
 
@@ -234,7 +238,11 @@ class ShopFlowTelemetryShipper:
                             "annotations": {"summary": f"ShopFlow detected {active} on {comp}"},
                         }],
                     }
-                    await http.post(f"{self.settings.liveops_url}/api/v1/webhooks/alertmanager/{svc_key}", json=payload)
+                    await http.post(
+                        f"{self.settings.liveops_url}/api/v1/webhooks/alertmanager/{svc_key}",
+                        headers=headers,
+                        json=payload,
+                    )
                     self._active_alert_fingerprints[active] = (comp, alert_name, now)
                     dispatches += 1
         return dispatches

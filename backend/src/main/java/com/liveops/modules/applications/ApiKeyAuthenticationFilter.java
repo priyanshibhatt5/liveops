@@ -22,6 +22,7 @@ import java.util.Optional;
 public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     public static final String API_KEY_HEADER = "X-LiveOps-Key";
+    private static final String LIVEOPS_KEY_PREFIX = "lo_live_";
 
     private final IngestionApiKeyService apiKeyService;
 
@@ -35,8 +36,8 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String rawKey = request.getHeader(API_KEY_HEADER);
-        if (rawKey != null && !rawKey.isBlank()) {
+        String rawKey = resolveIngestionKey(request);
+        if (rawKey != null) {
             Optional<ApiKeyPrincipal> principalOpt = apiKeyService.authenticateRawKey(rawKey);
             if (principalOpt.isEmpty()) {
                 SecurityContextHolder.clearContext();
@@ -56,5 +57,20 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(auth);
         }
         filterChain.doFilter(request, response);
+    }
+
+    private static String resolveIngestionKey(HttpServletRequest request) {
+        String headerKey = request.getHeader(API_KEY_HEADER);
+        if (headerKey != null && !headerKey.isBlank()) {
+            return headerKey.trim();
+        }
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String candidate = authHeader.substring(7).trim();
+            if (candidate.startsWith(LIVEOPS_KEY_PREFIX)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 }

@@ -494,12 +494,16 @@ export default function App() {
   const handleSimulateWebhook = async (service: ServiceView) => {
     setError(null);
     try {
-      const inc = await api.sendWebhookAlert(service.serviceKey, {
-        title: `${service.name} high error rate (5xx spike)`,
-        description: 'Simulated alert from LiveOps Ops Console webhook test',
-        severity: 'CRITICAL',
-        fingerprint: `sim-${service.serviceKey}-5xx`,
-      });
+      const inc = await api.sendWebhookAlert(
+        service.serviceKey,
+        {
+          title: `${service.name} high error rate (5xx spike)`,
+          description: 'Simulated alert from LiveOps Ops Console webhook test',
+          severity: 'CRITICAL',
+          fingerprint: `sim-${service.serviceKey}-5xx`,
+        },
+        token ?? undefined
+      );
       setSelectedIncidentId(inc.id);
       setActiveTab('incidents');
       if (token) void refreshOpsPanels(token);
