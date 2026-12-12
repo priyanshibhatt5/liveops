@@ -14,6 +14,7 @@ import type {
   GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
+  AllowlistedActionCatalogItem,
   DeploymentAssessmentView,
   DeploymentPolicyView,
   DeploymentSummaryView,
@@ -25,6 +26,9 @@ import type {
   GitHubConnectionView,
   GitHubOAuthAuthorizeView,
   GitHubWebhookDeliveryView,
+  RemediationActionType,
+  RemediationExecutionView,
+  RemediationStatsSummaryView,
   IncidentIntelligenceReportView,
   RegressionSuiteSummaryView,
   ResourceLimitsSpec,
@@ -892,4 +896,100 @@ export const api = {
 
   getDeployment: (token: string, assessmentId: string) =>
     request<DeploymentAssessmentView>(`/api/v1/deployments/${assessmentId}`, {}, token),
+
+  listRemediationActions: (token: string) =>
+    request<AllowlistedActionCatalogItem[]>('/api/v1/remediation/actions', {}, token),
+
+  getRemediationStats: (token: string) =>
+    request<RemediationStatsSummaryView>('/api/v1/remediation/stats', {}, token),
+
+  configureRunbookRemediation: (
+    token: string,
+    runbookId: string,
+    body: {
+      actionType: RemediationActionType;
+      defaultParameters?: Record<string, unknown>;
+      requiresApproval: boolean;
+      timeoutSeconds: number;
+      maxRetries: number;
+      rollbackActionType?: string | null;
+      allowProduction: boolean;
+    }
+  ) =>
+    request<Record<string, unknown>>(
+      `/api/v1/remediation/runbooks/${runbookId}/config`,
+      { method: 'PUT', body: JSON.stringify(body) },
+      token
+    ),
+
+  requestRemediation: (
+    token: string,
+    body: {
+      runbookId?: string | null;
+      incidentId?: string | null;
+      serviceId: string;
+      actionType: RemediationActionType;
+      targetComponent?: string;
+      targetBaseUrl?: string | null;
+      inputParameters?: Record<string, unknown>;
+      requiresApprovalOverride?: boolean;
+      timeoutSeconds?: number;
+      maxRetries?: number;
+      executeImmediatelyIfApproved?: boolean;
+    }
+  ) =>
+    request<RemediationExecutionView>(
+      '/api/v1/remediation/executions',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  approveRemediation: (
+    token: string,
+    executionId: string,
+    body?: { comment?: string | null; executeAfterApproval?: boolean }
+  ) =>
+    request<RemediationExecutionView>(
+      `/api/v1/remediation/executions/${executionId}/approve`,
+      { method: 'POST', body: JSON.stringify(body ?? { executeAfterApproval: true }) },
+      token
+    ),
+
+  rejectRemediation: (token: string, executionId: string, comment?: string | null) =>
+    request<RemediationExecutionView>(
+      `/api/v1/remediation/executions/${executionId}/reject`,
+      { method: 'POST', body: JSON.stringify({ comment: comment ?? null, executeAfterApproval: false }) },
+      token
+    ),
+
+  executeRemediation: (token: string, executionId: string) =>
+    request<RemediationExecutionView>(
+      `/api/v1/remediation/executions/${executionId}/execute`,
+      { method: 'POST' },
+      token
+    ),
+
+  cancelRemediation: (token: string, executionId: string) =>
+    request<RemediationExecutionView>(
+      `/api/v1/remediation/executions/${executionId}/cancel`,
+      { method: 'POST' },
+      token
+    ),
+
+  rollbackRemediation: (token: string, executionId: string) =>
+    request<RemediationExecutionView>(
+      `/api/v1/remediation/executions/${executionId}/rollback`,
+      { method: 'POST' },
+      token
+    ),
+
+  listRemediations: (token: string, filters?: { incidentId?: string; serviceId?: string; limit?: number }) => {
+    const qs = new URLSearchParams({ limit: String(filters?.limit ?? 25) });
+    if (filters?.incidentId) qs.set('incidentId', filters.incidentId);
+    if (filters?.serviceId) qs.set('serviceId', filters.serviceId);
+    return request<RemediationExecutionView[]>(`/api/v1/remediation/executions?${qs.toString()}`, {}, token);
+  },
+
+  getRemediation: (token: string, executionId: string) =>
+    request<RemediationExecutionView>(`/api/v1/remediation/executions/${executionId}`, {}, token),
 };

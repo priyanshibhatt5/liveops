@@ -24,6 +24,7 @@ import { IncidentsPanel } from './components/IncidentsPanel';
 import { IntelligencePanel } from './components/IntelligencePanel';
 import { RegressionPanel } from './components/RegressionPanel';
 import { DeploymentsPanel } from './components/DeploymentsPanel';
+import { RemediationPanel } from './components/RemediationPanel';
 import { OverviewBento } from './components/OverviewBento';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -110,6 +111,7 @@ export default function App() {
 
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
+  const [remediationIncidentId, setRemediationIncidentId] = useState<string | null>(null);
   const [incidentEvents, setIncidentEvents] = useState<IncidentEventView[]>([]);
   const [roomParticipants, setRoomParticipants] = useState<RoomParticipantView[]>([]);
   const [sharedNotes, setSharedNotes] = useState<SharedNotesView | null>(null);
@@ -842,6 +844,10 @@ export default function App() {
               setSelectedScenarioId(scenario.id);
               setActiveTab('regression');
             }}
+            onOpenRemediation={(incId) => {
+              setRemediationIncidentId(incId);
+              setActiveTab('runbooks');
+            }}
             onIncidentUpdated={(updated) => {
               setIncidents((prev) => {
                 const exists = prev.some((i) => i.id === updated.id);
@@ -1135,8 +1141,19 @@ export default function App() {
           </section>
         )}
 
-        {activeTab === 'runbooks' && (
-          <section className="workspace-grid">
+        {activeTab === 'runbooks' && token && (
+          <>
+            <RemediationPanel
+              token={token}
+              services={services}
+              incidents={incidents}
+              runbooks={runbooks}
+              canMutate={canMutate}
+              canAdmin={canAdmin}
+              preselectedIncidentId={remediationIncidentId}
+              onIncidentConsumed={() => setRemediationIncidentId(null)}
+            />
+            <section className="workspace-grid">
             <div className="card">
               <div className="card-header">
                 <h2 className="card-title">
@@ -1327,6 +1344,7 @@ export default function App() {
               </div>
             </div>
           </section>
+          </>
         )}
 
         {activeTab === 'analytics' && (

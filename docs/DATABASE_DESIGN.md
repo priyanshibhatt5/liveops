@@ -67,6 +67,7 @@ erDiagram
 | `V12` | `github_webhook_deliveries` | `id (UUID)` | `tenant_id -> tenants(id)`, `service_id` | `UNIQUE (tenant_id, delivery_id)`, HMAC-SHA256 verification status & duplicate webhook delivery guard |
 | `V12` | `deployment_policies` | `id (UUID)` | `tenant_id -> tenants(id)`, `service_id` | Configurable `warn_risk_threshold`, `block_risk_threshold`, `require_regression_execution`, `block_on_failed_experiment`, `warn_on_missing_history`, `warn_on_incomplete_github_perms`, `auto_execute_verified_scenarios` |
 | `V12` | `deployment_assessments` | `id (UUID)` | `tenant_id`, `service_id`, `github_connection_id`, `policy_id` | Persists PR/Commit/Release/Webhook analysis, changed files & config findings, matched incidents, executed experiments, `experiments_actually_executed`, risk score, `PASS`/`WARNING`/`BLOCK` decision & evidence explanation |
+| `V13` | `runbooks` (structured remediation) & `remediation_executions` | `id (UUID)` | `tenant_id`, `runbook_id`, `incident_id`, `service_id` | Adds `action_type`, `input_schema_json`, `requires_approval`, `timeout_seconds`, `max_retries`, `rollback_action_type`, `allow_production` on `runbooks`; persists approval trail, attempt count, `command_succeeded`, `recovery_verified`, rollback state, before/after health & step logs |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.
@@ -74,7 +75,5 @@ erDiagram
 
 ---
 
-## 3. Planned Tables (`V13+` in Subsequent Phases)
-
-### `V13+` — Extended Remediation Approval History
-* `remediation_executions (id PK, tenant_id FK, incident_id FK, runbook_id FK, action_key, status, requested_by_id FK, approved_by_id FK, pre_health_snapshot_json, post_health_snapshot_json, verified_healthy BOOLEAN, error_message, requested_at, completed_at)`
+## 3. Planned Enhancements (`V14+`)
+* Extended multi-environment canary rollout automation & Playwright browser E2E suite

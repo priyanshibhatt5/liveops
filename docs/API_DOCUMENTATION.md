@@ -54,6 +54,9 @@
 | GitHub Release Gate (v1) | `POST /api/v1/github/oauth/exchange`, `POST /connections`, `POST /connections/{id}/verify` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | OAuth code exchange, repository registration, live GitHub scope/permission check |
 | Deployment Intelligence (v1) | `GET /api/v1/deployments/summary`, `GET /api/v1/deployments`, `GET /api/v1/deployments/{id}`, `GET /api/v1/deployments/policies` | Authenticated (`tenant_id` isolated) | Deployment risk history, evidence reports (changed configs, matched incidents, executed experiments, policy decision) & active policies |
 | Deployment Intelligence (v1) | `POST /api/v1/deployments/evaluate` (`ENGINEER+`), `POST /api/v1/deployments/policies` (`ADMIN+`) | `ENGINEER+` / `ADMIN+` | Trigger PR/release evaluation (with staging regression execution) and configure blocking/warning thresholds |
+| Safe Remediation (v1) | `GET /api/v1/remediation/actions`, `GET /api/v1/remediation/stats`, `GET /api/v1/remediation/executions`, `GET .../executions/{id}` | Authenticated (`tenant_id` isolated) | Allowlisted action catalog & schemas, per-action recovery success statistics, execution audit trail & before/after health |
+| Safe Remediation (v1) | `PUT /api/v1/remediation/runbooks/{id}/config`, `POST /api/v1/remediation/executions`, `POST .../executions/{id}/{execute,cancel,rollback}` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Configure structured runbooks, request allowlisted remediation, execute approved runs, cancel & trigger safe rollback |
+| Safe Remediation (v1) | `POST /api/v1/remediation/executions/{id}/approve`, `POST /api/v1/remediation/executions/{id}/reject` | `ORGANIZATION_OWNER`, `ADMIN` | Explicit approval/rejection gate for risky remediation actions |
 
 ---
 
@@ -65,5 +68,5 @@ Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped
 
 ---
 
-## 4. Planned Subsequent Endpoints (`/api/v1/...`)
-* **Remediation Workflows:** `POST /api/v1/remediation/execute`, `POST /api/v1/remediation/{id}/approve`
+## 4. Next Planned Endpoints
+* Multi-stage canary promotion webhooks & automated rollback rules

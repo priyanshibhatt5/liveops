@@ -38,6 +38,12 @@ class ConfigureLiveOpsRequest(BaseModel):
     service_keys: dict[str, str] = Field(default_factory=dict)
 
 
+class RemediationExecuteRequest(BaseModel):
+    action: str = Field(min_length=3, max_length=64)
+    component: str = Field(default="order-service", max_length=64)
+    parameters: dict = Field(default_factory=dict)
+
+
 def create_app(custom_settings: ShopFlowSettings | None = None, enable_background_loop: bool = True) -> FastAPI:
     settings = custom_settings or ShopFlowSettings()
     sim = ShopFlowSimulator(release_version=settings.release_version)
@@ -156,6 +162,15 @@ def create_app(custom_settings: ShopFlowSettings | None = None, enable_backgroun
     def reset_faults(req: ResetFaultRequest | None = None) -> dict:
         cleared, snap = sim.reset_faults(req.faults if req else None)
         return {"cleared": cleared, **snap}
+
+    @app.post("/remediation/execute")
+    def execute_remediation(req: RemediationExecuteRequest) -> dict:
+        if not settings.allow_fault_injection:
+            raise HTTPException(status_code=403, detail="Demo remediation endpoints disabled outside demo mode")
+        try:
+            return sim.execute_remediation(req.action, req.component, req.parameters)
+        except ValueError as ex:
+            raise HTTPException(status_code=400, detail=str(ex))
 
     @app.post("/telemetry/configure")
     def configure_liveops(req: ConfigureLiveOpsRequest) -> dict:

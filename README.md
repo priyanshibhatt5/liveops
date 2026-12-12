@@ -4,7 +4,7 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?style=flat-square&logo=springboot)
 ![React](https://img.shields.io/badge/React-18%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react)
 ![Python](https://img.shields.io/badge/Python-3.12%20FastAPI%20%2B%20scikit--learn-3776AB?style=flat-square&logo=python)
-![Database](https://img.shields.io/badge/Flyway-V1--V12%20PostgreSQL%20%2F%20H2-336791?style=flat-square&logo=postgresql)
+![Database](https://img.shields.io/badge/Flyway-V1--V13%20PostgreSQL%20%2F%20H2-336791?style=flat-square&logo=postgresql)
 
 **LiveOps** is a full-stack, multi-tenant reliability engineering platform that connects live application observability and real-time incident response directly to automated regression prevention and failure-aware release gating.
 
@@ -62,7 +62,7 @@ flowchart TB
     end
 
     subgraph Infra
-        DB[(PostgreSQL / H2 PostgreSQL-Mode + Flyway V1–V12)]
+        DB[(PostgreSQL / H2 PostgreSQL-Mode + Flyway V1–V13)]
         KF[Apache Kafka]
         RD[Redis]
     end
@@ -124,6 +124,11 @@ Evaluated using `GroupShuffleSplit` by independent `episode_id` to prevent telem
 - **Change & Config Impact:** Fetches modified files, resolves affected services and dependencies, and flags reliability-sensitive configuration changes (`retry`, `backoff`, `timeout`, `pool`, `hikari`, `db`, `migration`, `payment`, `queue`).
 - **Policy-Enforced Decisions (`PASS`, `WARNING`, `BLOCK`):** Runs matched regression scenarios in isolated staging, blends deterministic + optional ML risk without ever blocking solely on an ML score, never claims a release was experiment-tested unless an experiment actually ran, and records full audit & evidence reports.
 
+### 6. Safe Remediation Engine (`V13`)
+- **Allowlisted Action Handlers & Schemas:** Executes strictly allowlisted non-production handlers (`RESTART_DEMO_SERVICE`, `PAUSE_CONTROLLED_WORKER`, `CLEAR_CONTROLLED_TEST_QUEUE`, `SCALE_DEMO_WORKER`, `SIMULATED_ROLLBACK`, `DIAGNOSTIC_HEALTH_CHECK`) with typed schema bounds—never arbitrary AI-generated shell commands.
+- **RBAC, Approvals & Concurrency:** Enforces `ORGANIZATION_OWNER` / `ADMIN` explicit approval gates for high-risk actions, per-service concurrency locks (`409 Conflict`), bounded safe retries (`0–3`), hard timeouts (`5–120s`), and runtime cancellation.
+- **Independent Recovery Verification & Rollback:** Never equates HTTP `200` with recovery—captures before/after target health and error rates, records success/failure statistics, and supports reversible action rollback (e.g., scaling replicas back or resuming workers).
+
 ---
 
 ## Repository Structure
@@ -144,9 +149,10 @@ liveops/
 │   │   │   ├── intelligence/    # ML client, circuit breaker, snapshots & feedback
 │   │   │   ├── experiments/     # Incident-to-Regression scenarios & isolated runner
 │   │   │   ├── deployments/     # GitHub OAuth/webhooks, change impact & policy gate
+│   │   │   ├── remediation/     # Allowlisted recovery, approvals, retries, rollback & health check
 │   │   │   └── audit/           # Tenant-scoped immutable audit logs
 │   │   └── domain|repository|security|service|web/
-│   └── src/main/resources/db/migration/   # Flyway V1–V12 SQL migrations
+│   └── src/main/resources/db/migration/   # Flyway V1–V13 SQL migrations
 ├── frontend/                    # React 18 + TypeScript + Vite console (:5173)
 ├── ml-service/                  # FastAPI + scikit-learn inference & training (:8090)
 ├── shopflow/                    # FastAPI 5-component fault simulator (:8095)
@@ -205,10 +211,10 @@ All suites below have been executed directly in this repository:
 
 | Component | Command | Observed Result |
 | --- | --- | --- |
-| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 24, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, and GitHub Release Gate (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
-| **Frontend (`frontend/`)** | `npm run build` | `tsc -b && vite build` passed (`✓ built in 20.68s`). |
+| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 26, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `05:25 min`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, and Safe Remediation (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
+| **Frontend (`frontend/`)** | `npm run build` | `tsc -b && vite build` passed (`✓ built in 9.29s`). |
 | **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 11 tests in 1.908s - OK` (episode-split evaluation, protected training auth, similarity clustering, rule-based recurrence, hybrid release risk). |
-| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 4 tests in 0.775s - OK` (component health, Prometheus metrics, controlled fault injection & reset). |
+| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 4 tests in 0.704s - OK` (component health, Prometheus metrics, controlled fault injection, allowlisted remediation & reset). |
 
 ---
 

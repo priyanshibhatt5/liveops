@@ -884,3 +884,99 @@ export interface DeploymentSummaryView {
   githubConnectionsCount: number;
 }
 
+export type RemediationActionType =
+  | 'RESTART_DEMO_SERVICE'
+  | 'PAUSE_CONTROLLED_WORKER'
+  | 'CLEAR_CONTROLLED_TEST_QUEUE'
+  | 'SCALE_DEMO_WORKER'
+  | 'SIMULATED_ROLLBACK'
+  | 'DIAGNOSTIC_HEALTH_CHECK';
+
+export type RemediationStatus =
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'TIMED_OUT'
+  | 'CANCELLED'
+  | 'ROLLED_BACK';
+
+export interface AllowlistedActionCatalogItem {
+  actionType: RemediationActionType;
+  displayName: string;
+  riskyByDefault: boolean;
+  rollbackSupported: boolean;
+  safeToRetry: boolean;
+  description: string;
+  inputSchema: Record<string, string>;
+}
+
+export interface RemediationLogEntry {
+  timestamp: string;
+  phase: string;
+  level: string;
+  message: string;
+}
+
+export interface RemediationExecutionView {
+  id: string;
+  tenantId: string;
+  runbookId: string | null;
+  runbookTitle: string | null;
+  incidentId: string | null;
+  serviceId: string;
+  serviceName: string;
+  actionType: RemediationActionType;
+  targetComponent: string;
+  targetBaseUrl: string;
+  inputParameters: Record<string, unknown>;
+  requiresApproval: boolean;
+  status: RemediationStatus;
+  requestedById: string | null;
+  requestedByEmail: string | null;
+  approvedById: string | null;
+  approvedByEmail: string | null;
+  approvalComment: string | null;
+  approvedAt: string | null;
+  attemptCount: number;
+  maxRetries: number;
+  timeoutSeconds: number;
+  commandSucceeded: boolean;
+  recoveryVerified: boolean;
+  rollbackSupported: boolean;
+  rollbackExecuted: boolean;
+  rollbackState: Record<string, unknown>;
+  beforeHealth: MetricSnapshotView | null;
+  afterHealth: MetricSnapshotView | null;
+  executionLogs: RemediationLogEntry[];
+  resultSummary: string | null;
+  errorMessage: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  durationMs: number | null;
+  createdAt: string;
+}
+
+export interface ActionSuccessStat {
+  actionType: RemediationActionType;
+  totalRuns: number;
+  completedAndVerified: number;
+  failedRuns: number;
+  timedOutRuns: number;
+  cancelledRuns: number;
+  rolledBackRuns: number;
+  recoverySuccessRatePct: number | null;
+}
+
+export interface RemediationStatsSummaryView {
+  totalExecutions: number;
+  pendingApprovalCount: number;
+  completedVerifiedCount: number;
+  failedOrTimedOutCount: number;
+  rolledBackCount: number;
+  overallSuccessRatePct: number | null;
+  byAction: ActionSuccessStat[];
+}
+

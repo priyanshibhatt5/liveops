@@ -63,6 +63,8 @@ class ShopFlowSimulator:
         self.orders: list[dict] = []
         self.pending_jobs: list[dict] = []
         self.processed_jobs: int = 0
+        self.worker_paused: bool = False
+        self.worker_replicas: int = 1
         self.db_max_connections: int = 20
         self.db_active_connections: int = 2
         self.db_wait_queue: int = 0
@@ -309,13 +311,16 @@ class ShopFlowSimulator:
             return self.snapshot_unlocked()
 
     def _drain_worker_unlocked(self) -> None:
+        if self.worker_paused:
+            return
         if self.faults.queue_backlog or self.faults.service_unavailable:
             self.component_latency_ms["background-worker"] = 1200.0
             self.pending_jobs.append({"jobId": str(uuid.uuid4())[:8], "type": "BACKLOG_RETRY"})
             if len(self.pending_jobs) > 500:
                 self.pending_jobs = self.pending_jobs[-500:]
             return
-        drained = min(5, len(self.pending_jobs))
+        drain_cap = max(1, 5 * self.worker_replicas)
+        drained = min(drain_cap, len(self.pending_jobs))
         if drained > 0:
             self.pending_jobs = self.pending_jobs[drained:]
             self.processed_jobs += drained
@@ -370,6 +375,8 @@ class ShopFlowSimulator:
             "worker": {
                 "queueDepth": len(self.pending_jobs),
                 "processedJobs": self.processed_jobs,
+                "paused": self.worker_paused,
+                "replicas": self.worker_replicas,
             },
             "totals": {
                 "requests": self.total_requests,
@@ -382,3 +389,124 @@ class ShopFlowSimulator:
     def snapshot(self) -> dict:
         with self._lock:
             return self.snapshot_unlocked()
+
+    def execute_remediation(self, action: str, component: str = "order-service", params: dict | None = None) -> dict:
+        params = params or {}
+        with self._lock:
+            if action == "DIAGNOSTIC_HEALTH_CHECK":
+                msg = f"Diagnostic probe completed for {component}"
+                self._append_log_unlocked(component, "INFO", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            if action == "RESTART_DEMO_SERVICE":
+                prev_faults = self.faults.active_list()
+                self.faults.latency_ms = 0
+                self.faults.http_500_rate = 0.0
+                self.faults.payment_timeout = False
+                self.faults.db_pool_exhaustion = False
+                self.faults.service_unavailable = False
+                self.db_active_connections = 2
+                self.db_wait_queue = 0
+                if component in self.component_latency_ms:
+                    self.component_latency_ms[component] = 28.0
+                    self.component_error_rate[component] = 0.0
+                msg = f"Restarted demo component {component} and cleared transient faults {prev_faults}"
+                self._append_log_unlocked(component, "INFO", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {"previousActiveFaults": prev_faults, "targetComponent": component},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            if action == "PAUSE_CONTROLLED_WORKER":
+                prev_paused = self.worker_paused
+                self.worker_paused = True
+                msg = "Controlled background-worker paused cleanly"
+                self._append_log_unlocked("background-worker", "WARN", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {"previousPaused": prev_paused, "action": "RESUME_WORKER"},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            if action == "RESUME_WORKER":
+                self.worker_paused = False
+                self._drain_worker_unlocked()
+                msg = "Controlled background-worker resumed"
+                self._append_log_unlocked("background-worker", "INFO", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            if action == "CLEAR_CONTROLLED_TEST_QUEUE":
+                max_items = int(params.get("maxItemsToDrain", 500) or 500)
+                max_items = max(1, min(500, max_items))
+                before_len = len(self.pending_jobs)
+                drained = min(max_items, before_len)
+                self.pending_jobs = self.pending_jobs[drained:]
+                self.processed_jobs += drained
+                self.faults.queue_backlog = False
+                self.component_latency_ms["background-worker"] = round(12.0 + len(self.pending_jobs) * 2.0, 2)
+                self.component_error_rate["background-worker"] = 0.0
+                msg = f"Cleared {drained} test queue job(s); remaining={len(self.pending_jobs)}"
+                self._append_log_unlocked("background-worker", "INFO", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {"drainedJobs": drained},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            if action == "SCALE_DEMO_WORKER":
+                target = int(params.get("targetReplicas", 2) or 2)
+                if target < 1 or target > 10:
+                    raise ValueError("targetReplicas must be between 1 and 10")
+                prev_replicas = self.worker_replicas
+                self.worker_replicas = target
+                self._drain_worker_unlocked()
+                msg = f"Scaled background-worker replicas {prev_replicas} -> {target}"
+                self._append_log_unlocked("background-worker", "INFO", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {"previousReplicas": prev_replicas, "targetReplicas": prev_replicas},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            if action == "SIMULATED_ROLLBACK":
+                target_rel = str(params.get("targetReleaseVersion", "v1-stable") or "v1-stable").strip()[:40]
+                prev_rel = self.faults.release_version
+                self.faults.release_version = target_rel
+                self.faults.retry_storm = False
+                self.faults.payment_timeout = False
+                self.faults.http_500_rate = 0.0
+                self.db_active_connections = 2
+                for k in self.component_error_rate:
+                    self.component_error_rate[k] = 0.0
+                msg = f"Simulated release rollback {prev_rel} -> {target_rel}"
+                self._append_log_unlocked(component, "INFO", msg, None)
+                return {
+                    "commandSucceeded": True,
+                    "action": action,
+                    "message": msg,
+                    "rollbackState": {"previousReleaseVersion": prev_rel, "targetReleaseVersion": prev_rel},
+                    "snapshot": self.snapshot_unlocked(),
+                }
+
+            raise ValueError(f"Unsupported non-allowlisted remediation action: {action}")

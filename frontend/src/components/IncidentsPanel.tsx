@@ -16,6 +16,7 @@ import {
   Send,
   ShieldAlert,
   StickyNote,
+  Wrench,
 } from 'lucide-react';
 import { api } from '../api';
 import type {
@@ -55,6 +56,7 @@ interface IncidentsPanelProps {
   onSendStompNote?: (incidentId: string, note: string, clientMessageId: string) => boolean;
   onSharedNotesUpdated?: (notes: SharedNotesView) => void;
   onGenerateRegressionScenario?: (incidentId: string) => Promise<void> | void;
+  onOpenRemediation?: (incidentId: string) => void;
   onRefreshOps: () => void;
 }
 
@@ -117,6 +119,7 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   onSendStompNote,
   onSharedNotesUpdated,
   onGenerateRegressionScenario,
+  onOpenRemediation,
   onRefreshOps,
 }) => {
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | 'ALL'>('ALL');
@@ -513,17 +516,28 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
                     </button>
                   )}
                   {selectedIncident.status !== 'RESOLVED' && (
-                    <button
-                      type="button"
-                      className="btn btn-success btn-sm"
-                      onClick={() =>
-                        void handleTransition(() =>
-                          api.resolveIncident(token, selectedIncident.id)
-                        )
-                      }
-                    >
-                      <CheckCircle2 size={14} /> Resolve
-                    </button>
+                    <>
+                      {onOpenRemediation && selectedIncident.serviceId && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onOpenRemediation(selectedIncident.id)}
+                        >
+                          <Wrench size={13} /> Safe Remediation
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-success btn-sm"
+                        onClick={() =>
+                          void handleTransition(() =>
+                            api.resolveIncident(token, selectedIncident.id)
+                          )
+                        }
+                      >
+                        <CheckCircle2 size={14} /> Resolve
+                      </button>
+                    </>
                   )}
                   {selectedIncident.status === 'RESOLVED' && (
                     <>
