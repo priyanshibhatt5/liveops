@@ -26,3 +26,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+# Local design references & personal study/handover guides (kept local only)
+frontend ideas/
+docs/DEVELOPER_HANDOVER.md
+docs/ARCHITECTURE_DEEP_DIVE.md
+docs/DEMO_RUNBOOK.md
+docs/INTERVIEW_PREPARATION.md
+
