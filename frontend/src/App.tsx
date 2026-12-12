@@ -309,6 +309,19 @@ export default function App() {
     }
   }, [token, loadWorkspace]);
 
+  // Keep member directory & teams synced when navigating to Teams & Users
+  useEffect(() => {
+    if (!token || activeTab !== 'team') return;
+    void Promise.all([api.members(token), api.listTeams(token)])
+      .then(([m, t]) => {
+        setMembers(m);
+        setTeams(t);
+      })
+      .catch(() => {
+        // retain loaded state on transient error
+      });
+  }, [token, activeTab]);
+
   // Responder presence heartbeat every 20s
   useEffect(() => {
     if (!token) return;
@@ -502,7 +515,8 @@ export default function App() {
       const created = await api.simulateGithubPush(
         service.serviceKey,
         service.githubRepo || `org/${service.name.toLowerCase().replace(/\s+/g, '-')}`,
-        user.fullName
+        user.fullName,
+        token ?? undefined
       );
       setGithubActivities((prev) => [...created, ...prev]);
     } catch (err) {

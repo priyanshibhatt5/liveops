@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import joblib
 import numpy as np
+import sklearn
 from sklearn.ensemble import IsolationForest
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -420,6 +421,7 @@ def train_and_persist_all(output_dir: Path | None = None, seed: int = 42, num_ep
 
     report = {
         "modelVersion": MODEL_VERSION,
+        "sklearnVersion": sklearn.__version__,
         "datasetVersion": anom_data["datasetVersion"],
         "seed": seed,
         "trainedAt": datetime.now(timezone.utc).isoformat(),

@@ -115,5 +115,23 @@ class OutboxAndSlaTest {
         assertEquals(1, analytics.slaBreachedIncidents());
         assertEquals(0.0, analytics.slaCompliancePercent());
         assertTrue(analytics.outboxPublishedCount() >= 3);
+
+        // Flush Tenant A's RESOLVED outbox event first before testing cross-tenant relay isolation
+        assertEquals(1, outboxService.relayPendingForTenant(principal.tenantId()));
+
+        // Tenant-scoped manual relay must not relay another tenant's pending outbox rows
+        AuthResponse tenantB = authService.register(new RegisterRequest(
+                "IsolatedTenant", "Bob", "bob@isolated.dev", "Password123!"
+        ));
+        LiveOpsPrincipal principalB = new LiveOpsPrincipal(
+                tenantB.user().id(), tenantB.user().tenantId(), tenantB.user().email(), tenantB.user().fullName(), Role.ADMIN
+        );
+        incidentService.createManualIncident(principalB, new CreateIncidentRequest(
+                null, "Tenant B Incident", "Outbox isolation check", IncidentSeverity.HIGH, "tenant-b-outbox"
+        ));
+        assertEquals(1, outboxRepository.countByTenantIdAndStatus(principalB.tenantId(), OutboxStatus.PENDING));
+        assertEquals(0, outboxService.relayPendingForTenant(principal.tenantId()));
+        assertEquals(1, outboxRepository.countByTenantIdAndStatus(principalB.tenantId(), OutboxStatus.PENDING));
+        assertEquals(1, outboxService.relayPendingForTenant(principalB.tenantId()));
     }
 }

@@ -4,6 +4,7 @@ import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.service.GitHubIntegrationService;
 import com.liveops.web.dto.OperationsDtos.GitHubActivityView;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,9 +26,13 @@ public class GitHubWebhookController {
             @PathVariable String serviceKey,
             @RequestHeader(value = "X-GitHub-Event", defaultValue = "push") String eventType,
             @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
+            Authentication authentication,
             @RequestBody String rawPayload
     ) {
-        return githubService.ingestWebhook(serviceKey, eventType, signature, rawPayload);
+        LiveOpsPrincipal actor = (authentication != null && authentication.getPrincipal() instanceof LiveOpsPrincipal lp)
+                ? lp
+                : null;
+        return githubService.ingestWebhook(serviceKey, eventType, signature, rawPayload, actor);
     }
 
     @GetMapping("/api/github/activities")

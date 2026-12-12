@@ -5,7 +5,9 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
+import warnings
 import joblib
+import sklearn
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -45,16 +47,11 @@ class LazyModelBundle:
         self.recurrence_model = None
         self.eval_report: dict = {}
 
-    def ensure_loaded(self) -> None:
-        if self._loaded:
-            return
-        if (
-            not (self.model_dir / "isolation_forest.joblib").exists()
-            or not (self.model_dir / "one_class_svm.joblib").exists()
-        ):
-            from .training.train import train_and_persist_all
-            train_and_persist_all(self.model_dir)
+    def _retrain_and_write(self) -> None:
+        from .training.train import train_and_persist_all
+        train_and_persist_all(self.model_dir)
 
+    def _load_artifacts(self) -> None:
         self.anomaly_scaler = joblib.load(self.model_dir / "anomaly_scaler.joblib")
         self.isolation_forest = joblib.load(self.model_dir / "isolation_forest.joblib")
         self.one_class_svm = joblib.load(self.model_dir / "one_class_svm.joblib")
@@ -62,8 +59,37 @@ class LazyModelBundle:
         self.recurrence_scaler = joblib.load(self.model_dir / "recurrence_scaler.joblib")
         self.recurrence_model = joblib.load(self.model_dir / "recurrence_model.joblib")
         report_path = self.model_dir / "eval_report.json"
-        if report_path.exists():
-            self.eval_report = json.loads(report_path.read_text(encoding="utf-8"))
+        self.eval_report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+
+    def ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        report_path = self.model_dir / "eval_report.json"
+        missing_artifacts = (
+            not (self.model_dir / "isolation_forest.joblib").exists()
+            or not (self.model_dir / "one_class_svm.joblib").exists()
+            or not report_path.exists()
+        )
+        version_mismatch = False
+        if not missing_artifacts:
+            try:
+                meta = json.loads(report_path.read_text(encoding="utf-8"))
+                version_mismatch = meta.get("sklearnVersion") != sklearn.__version__
+            except Exception:
+                version_mismatch = True
+
+        if missing_artifacts or version_mismatch:
+            self._retrain_and_write()
+
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                self._load_artifacts()
+        except Exception:
+            # Recover automatically when pickled estimators differ from installed scikit-learn ABI
+            self._retrain_and_write()
+            self._load_artifacts()
+
         self._loaded = True
 
     def reload_after_train(self) -> None:

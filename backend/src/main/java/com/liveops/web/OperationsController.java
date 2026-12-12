@@ -77,8 +77,8 @@ public class OperationsController {
 
     @PostMapping("/outbox/relay")
     @PreAuthorize("hasAnyRole('ORGANIZATION_OWNER', 'ADMIN')")
-    public java.util.Map<String, Integer> relayNow() {
-        return java.util.Map.of("published", outboxService.relayPending());
+    public java.util.Map<String, Integer> relayNow(@AuthenticationPrincipal LiveOpsPrincipal principal) {
+        return java.util.Map.of("published", outboxService.relayPendingForTenant(principal.tenantId()));
     }
 
     @GetMapping("/outbox/dead-letters")

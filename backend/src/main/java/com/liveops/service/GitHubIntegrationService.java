@@ -2,8 +2,10 @@ package com.liveops.service;
 
 import com.liveops.domain.GitHubActivity;
 import com.liveops.domain.MonitoredService;
+import com.liveops.domain.Role;
 import com.liveops.repository.GitHubActivityRepository;
 import com.liveops.repository.MonitoredServiceRepository;
+import com.liveops.security.LiveOpsPrincipal;
 import com.liveops.web.dto.OperationsDtos.GitHubActivityView;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -45,10 +47,25 @@ public class GitHubIntegrationService {
             String signatureHeader,
             String rawPayload
     ) {
+        return ingestWebhook(serviceKey, eventType, signatureHeader, rawPayload, null);
+    }
+
+    @Transactional
+    public List<GitHubActivityView> ingestWebhook(
+            String serviceKey,
+            String eventType,
+            String signatureHeader,
+            String rawPayload,
+            LiveOpsPrincipal authenticatedActor
+    ) {
         MonitoredService service = serviceRepository.findByServiceKey(serviceKey)
                 .orElseThrow(() -> new NotFoundException("Unknown service webhook key"));
 
-        if (service.getGithubWebhookSecret() != null && !service.getGithubWebhookSecret().isBlank()) {
+        boolean authorizedTenantActor = authenticatedActor != null
+                && authenticatedActor.tenantId().equals(service.getTenantId())
+                && authenticatedActor.role() != Role.VIEWER;
+
+        if (!authorizedTenantActor && service.getGithubWebhookSecret() != null && !service.getGithubWebhookSecret().isBlank()) {
             verifyHmacSignature(service.getGithubWebhookSecret(), signatureHeader, rawPayload);
         }
 

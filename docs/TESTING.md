@@ -8,7 +8,7 @@ This document summarizes the automated tests, end-to-end closed-loop scenarios, 
 
 ### A. Backend (Java 21 + Spring Boot — `backend/`)
 Executed via `.\mvnw.cmd test -o`:
-- **Active Local Summary:** `Tests run: 29, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:00 min`). `PostgresTestcontainersTest` skips locally when Docker is unavailable via `disabledWithoutDocker = true`, and runs in CI on `ubuntu-latest`.
+- **Active Local Summary:** `Tests run: 29, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `03:33 min`). `PostgresTestcontainersTest` skips locally when Docker is unavailable via `disabledWithoutDocker = true`, and runs in CI on `ubuntu-latest`.
 
 | Test Class | Tests | Scope Covered |
 | --- | ---: | --- |
@@ -23,7 +23,7 @@ Executed via `.\mvnw.cmd test -o`:
 | `LiveopsBackendApplicationTests` | 1 | Full Spring Boot application context boot & Flyway (`V1`–`V13`) migration check |
 | `LiveopsIntegrationTest` | 1 | End-to-end health checks, blast radius dependencies, multi-tenant API isolation |
 | `OtelPrometheusAndServiceConfigTest` | 1 | OTLP-JSON ingestion, Prometheus 0.0.4 exposition parsing & service metadata |
-| `OutboxAndSlaTest` | 1 | Outbox retries, dead-letter capture & SLA breach timer evaluation |
+| `OutboxAndSlaTest` | 1 | Outbox tenant-scoped relay isolation, retries, dead-letter capture & SLA breach timer evaluation |
 | `Phase2ModulesIntegrationTest` | 1 | Applications, teams, SHA-256 `X-LiveOps-Key` issuance/rotation/revocation & audit logs |
 | `PostgresTestcontainersTest` | 1 (Skipped locally) | Real PostgreSQL 16 Testcontainers Flyway (`V1`–`V13`) + policy/scenario/runbook check |
 | `ProductionSecurityAndRotationTest` | 2 | Fail-fast `postgres`/`prod` secret validation, SSRF guard & JWT/AES zero-downtime key rotation |
@@ -35,22 +35,21 @@ Executed via `.\mvnw.cmd test -o`:
 | `TelemetryAndAlertIngestionTest` | 1 | Batch metrics/logs (`202`/`207`), `X-LiveOps-Key` cross-tenant check & Alertmanager idempotency |
 
 ### B. Python ML Service (`ml-service/`)
-Executed via `python -m unittest discover -s tests -v`: **`Ran 13 tests in 9.608s - OK`**
+Executed via `python -m unittest discover -s tests -v`: **`Ran 14 tests in 3.712s - OK`**
 - Validates `GroupShuffleSplit` episode-level train/test isolation (zero episode leakage).
 - Validates synthetic dataset generation (`1440` telemetry rows / `60` episodes, `200` recurrence episodes, `seed=42`).
 - Validates **Before (`ml-v1.0.0`, `IsolationForest`):** `P=0.8818, R=0.8083, F1=0.8435, FPR=0.0417, queue_backlog Recall=0.0417 (1/24)` vs **After (`ml-v1.1.0`, `Hybrid IsolationForest + OneClassSVM(rbf)`):** `P=0.9836, R=1.0000, F1=0.9917, FPR=0.0064, queue_backlog Recall=1.0000 (24/24)` and gradual backlog growth threshold (`q >= 6` flagged, `q <= 4` tolerated).
 - Validates explicit `insufficientData=true` behavior (`< 20` baseline points for anomaly, `< 5` total or `< 2` resolved for recurrence, `0` history remediation ranking).
-- Verifies shared secret `X-LiveOps-ML-Secret`, admin key, and `LIVEOPS_ML_ENV=production` startup fail-closed guard, fingerprint normalization, TF-IDF similarity clustering, and persisted `eval_report.json` (`ml-v1.1.0`, `syntheticShopFlowEvaluation=true`).
+- Verifies shared secret `X-LiveOps-ML-Secret`, admin key, `LIVEOPS_ML_ENV=production` startup fail-closed guard, automatic `sklearn` version-mismatch/corrupt-pickle retrain recovery, fingerprint normalization, TF-IDF similarity clustering, and persisted `eval_report.json` (`ml-v1.1.0`, `sklearnVersion=1.9.1`, `syntheticShopFlowEvaluation=true`).
 
 ### C. ShopFlow Simulator (`shopflow/`)
-Executed via `python -m unittest discover -s tests -v`: **`Ran 5 tests in 0.418s - OK`**
+Executed via `python -m unittest discover -s tests -v`: **`Ran 5 tests in 0.387s - OK`**
 - Verifies 5-component health probes, Prometheus `/metrics`, demo fault-injection flag protection (`403` when disabled or when `SHOPFLOW_ENV=production`), reversible fault injection/reset across all 7 profiles, and real HTTP telemetry + Alertmanager shipping.
 
 ### D. Frontend & Playwright Browser E2E (`frontend/`)
-Executed via `npm test && npm run build`: **`3/3` unit/contract tests passed (`815.03ms`)**, **`tsc -b && vite build` passed (`7.77s`)**.
-Executed via `npm run test:e2e` ([e2e/closed-loop.spec.ts](file:///D:/liveops/frontend/e2e/closed-loop.spec.ts) in headless Chrome with managed ShopFlow `:8095`, Backend `:8080`, Vite `:5173`): **`1 passed (25.8s test / 1.3m total)`**.
-- Verifies full UI registration + logout/login round-trip, application & `X-LiveOps-Key` issuance, service registration, Alertmanager firing alert → incident acknowledge, STOMP live incident room chat + shared notes, Engineer-requested / Owner-approved `RESTART_DEMO_SERVICE` remediation recovery, incident resolution → regression scenario approval/execution (`VERIFIED` / `PASSED`), and staging release risk evaluation (`WARNING`).
-- Previously also verified via 22-route live Chrome walkthrough (`AnalyticsPanel`, `AuditLogsPanel` RBAC, `HistoricalIncidentsPanel`, `OrgSettingsPanel`).
+Executed via `npm test && npm run build`: **`3/3` unit/contract tests passed (`747.21ms`)**, **`tsc -b && vite build` passed (`7.77s`)**.
+Executed via `npm run test:e2e` ([e2e/closed-loop.spec.ts](file:///D:/liveops/frontend/e2e/closed-loop.spec.ts) in headless Chrome with managed ShopFlow `:8095`, ML service `:8000`, Backend `:8080`, Vite `:5173`): **`1 passed (30.0s test / 1.4m total)`**.
+- Verifies full UI registration + logout/login round-trip, application & `X-LiveOps-Key` issuance, service registration, Alertmanager firing alert → incident acknowledge, STOMP live incident room chat + shared notes, Engineer-requested / Owner-approved `RESTART_DEMO_SERVICE` remediation recovery, incident resolution → regression scenario approval/execution (`VERIFIED` / `PASSED`), staging release risk evaluation (`WARNING`), plus navigation & error-free rendering across Metrics & Health, Service Topology, Historical Incidents, Intelligence Centre, Reliability Analytics, Organization Settings, Teams & Users, Audit Logs, and Main Dashboard timeframes (`0` JS errors, `0` HTTP `>= 500`).
 
 ---
 

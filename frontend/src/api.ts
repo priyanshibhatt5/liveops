@@ -607,24 +607,28 @@ export const api = {
   listGithubActivities: (token: string) =>
     request<GitHubActivityView[]>('/api/github/activities', {}, token),
 
-  simulateGithubPush: (serviceKey: string, repoName: string, actor: string) =>
-    request<GitHubActivityView[]>(`/api/webhooks/github/${serviceKey}`, {
-      method: 'POST',
-      headers: { 'X-GitHub-Event': 'push' },
-      body: JSON.stringify({
-        ref: 'refs/heads/main',
-        repository: { full_name: repoName },
-        pusher: { name: actor },
-        commits: [
-          {
-            id: Math.random().toString(16).slice(2, 10) + 'deadbeef',
-            message: 'deploy: update connection pool and retry config',
-            url: `https://github.com/${repoName}`,
-            author: { name: actor },
-          },
-        ],
-      }),
-    }),
+  simulateGithubPush: (serviceKey: string, repoName: string, actor: string, token?: string) =>
+    request<GitHubActivityView[]>(
+      `/api/webhooks/github/${serviceKey}`,
+      {
+        method: 'POST',
+        headers: { 'X-GitHub-Event': 'push' },
+        body: JSON.stringify({
+          ref: 'refs/heads/main',
+          repository: { full_name: repoName },
+          pusher: { name: actor },
+          commits: [
+            {
+              id: Math.random().toString(16).slice(2, 10) + 'deadbeef',
+              message: 'deploy: update connection pool and retry config',
+              url: `https://github.com/${repoName}`,
+              author: { name: actor },
+            },
+          ],
+        }),
+      },
+      token
+    ),
 
   listRunbooks: (token: string) =>
     request<RunbookView[]>('/api/runbooks', {}, token),

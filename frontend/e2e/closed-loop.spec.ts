@@ -14,6 +14,15 @@ test.describe('LiveOps Closed-Loop Critical Browser Workflows', () => {
     const password = 'Password123!';
     const orgName = `Playwright SRE ${uniq}`;
 
+    const uncaughtErrors: string[] = [];
+    const server5xx: string[] = [];
+    page.on('pageerror', (err) => uncaughtErrors.push(err.message));
+    page.on('response', (res) => {
+      if (res.status() >= 500) {
+        server5xx.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
     // Clean any leftover ShopFlow fault state before starting
     await request.post(`${SHOPFLOW_URL}/faults/reset`);
 
@@ -200,5 +209,38 @@ test.describe('LiveOps Closed-Loop Critical Browser Workflows', () => {
       timeout: 30_000,
     });
     await expect(page.getByText(/1 executed/i)).toBeVisible();
+
+    // 8. Verify remaining operational routes & real API data across workspace
+    await page.locator('.side-nav').getByRole('button', { name: /Metrics & Health/i }).click();
+    await expect(page.getByText('Historical Metric Charts & Filters')).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Service Topology/i }).click();
+    await expect(page.getByText(/Service Dependency Topology/i)).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Historical Incidents/i }).click();
+    await expect(page.getByText('ShopFlowPaymentGatewayTimeout').first()).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Intelligence Centre/i }).click();
+    await expect(page.getByText(/Model Registry/i)).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Reliability Analytics/i }).click();
+    await expect(page.getByText(/Reliability Analytics Center/i)).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Organization Settings/i }).click();
+    await expect(page.getByText('Organization Settings').first()).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Teams & Users/i }).click();
+    await expect(page.getByText(engineerEmail)).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Audit Logs/i }).click();
+    await expect(page.getByText(/Immutable Security & Operations Audit Logs/i)).toBeVisible();
+
+    await page.locator('.side-nav').getByRole('button', { name: /Main Dashboard/i }).click();
+    await page.getByRole('button', { name: '14 days' }).click();
+    await page.getByRole('button', { name: '7 days' }).click();
+    await expect(page.locator('.bento-top')).toBeVisible();
+
+    expect(uncaughtErrors).toEqual([]);
+    expect(server5xx).toEqual([]);
   });
 });

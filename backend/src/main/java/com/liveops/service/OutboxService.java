@@ -98,6 +98,18 @@ public class OutboxService {
         Instant now = Instant.now();
         List<OutboxEvent> pending = outboxRepository
                 .findTop50ByStatusAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(OutboxStatus.PENDING, now);
+        return processOutboxBatch(pending, now);
+    }
+
+    @Transactional
+    public int relayPendingForTenant(UUID tenantId) {
+        Instant now = Instant.now();
+        List<OutboxEvent> pending = outboxRepository
+                .findTop50ByTenantIdAndStatusAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(tenantId, OutboxStatus.PENDING, now);
+        return processOutboxBatch(pending, now);
+    }
+
+    private int processOutboxBatch(List<OutboxEvent> pending, Instant now) {
         int publishedCount = 0;
 
         for (OutboxEvent event : pending) {

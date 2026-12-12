@@ -13,6 +13,11 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
             OutboxStatus status,
             Instant now
     );
+    List<OutboxEvent> findTop50ByTenantIdAndStatusAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(
+            UUID tenantId,
+            OutboxStatus status,
+            Instant now
+    );
     List<OutboxEvent> findTop50ByTenantIdOrderByCreatedAtDesc(UUID tenantId);
     long countByTenantIdAndStatus(UUID tenantId, OutboxStatus status);
 }

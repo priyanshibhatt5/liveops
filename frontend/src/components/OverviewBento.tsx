@@ -66,7 +66,7 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
   onSelectIncident,
   onQuickDeclare,
 }) => {
-  const [timeframe, setTimeframe] = useState<'12m' | '30d' | '1w'>('30d');
+  const [timeframe, setTimeframe] = useState<'30d' | '14d' | '1w'>('30d');
   const [incSort, setIncSort] = useState<'newest' | 'severity'>('newest');
   const [incFilter, setIncFilter] = useState<'ALL' | 'OPEN' | 'ACKNOWLEDGED'>('ALL');
   const [assistantInput, setAssistantInput] = useState('');
@@ -236,7 +236,7 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
               >
                 <PieChart size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
-                  Live telemetry synced via STOMP WebSockets &amp; Kafka Outbox.
+                  Real telemetry, alert dedup &amp; outbox delivery synced live.
                 </span>
               </div>
             </div>
@@ -249,8 +249,8 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
                 <div className="tabs" style={{ margin: 0, padding: 3 }}>
                   {(
                     [
-                      ['12m', 'All buckets'],
                       ['30d', '30 days'],
+                      ['14d', '14 days'],
                       ['1w', '7 days'],
                     ] as const
                   ).map(([key, label]) => (
@@ -269,7 +269,7 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
 
               {(() => {
                 const fullSeries = reliabilityAnalytics?.incidentFrequency ?? [];
-                const sliceCount = timeframe === '1w' ? 7 : timeframe === '30d' ? 30 : fullSeries.length;
+                const sliceCount = timeframe === '1w' ? 7 : timeframe === '14d' ? 14 : 30;
                 const visibleSeries = fullSeries.slice(-Math.max(1, sliceCount));
                 const anyIncidents = visibleSeries.some((p) => p.total > 0);
                 const maxVal = Math.max(1, ...visibleSeries.map((p) => p.total));
@@ -285,7 +285,7 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
                 if (!anyIncidents) {
                   return (
                     <div className="empty-box" style={{ height: 195, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 16 }}>
-                      No incidents recorded in this {timeframe === '1w' ? '7-day' : '30-day'} window. Real incidents and alerts will chart here automatically.
+                      No incidents recorded in this {timeframe === '1w' ? '7-day' : timeframe === '14d' ? '14-day' : '30-day'} window. Real incidents and alerts will chart here automatically.
                     </div>
                   );
                 }

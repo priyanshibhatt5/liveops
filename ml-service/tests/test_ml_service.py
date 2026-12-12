@@ -401,3 +401,25 @@ class MlServiceTestSuite(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             MlSettings(environment="production", shared_secret="dev-ml-shared-secret").validate_for_startup()
         MlSettings(environment="production", shared_secret="prod-ml-shared-secret-32-chars-ok").validate_for_startup()
+
+    def test_model_bundle_recovers_from_version_mismatch_or_corrupt_pickle(self) -> None:
+        from app.config import LazyModelBundle
+        import json
+        import sklearn
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            train_and_persist_all(tmp_dir)
+            report = json.loads((tmp_dir / "eval_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["sklearnVersion"], sklearn.__version__)
+
+            # Simulate incompatible pickle / stale sklearn version metadata
+            report["sklearnVersion"] = "0.0.0-mismatch"
+            (tmp_dir / "eval_report.json").write_text(json.dumps(report), encoding="utf-8")
+            (tmp_dir / "isolation_forest.joblib").write_bytes(b"corrupt-pickle-bytes")
+
+            bundle = LazyModelBundle(model_dir=tmp_dir)
+            bundle.ensure_loaded()
+            self.assertIsNotNone(bundle.isolation_forest)
+            self.assertIsNotNone(bundle.one_class_svm)
+            self.assertEqual(bundle.eval_report.get("sklearnVersion"), sklearn.__version__)
