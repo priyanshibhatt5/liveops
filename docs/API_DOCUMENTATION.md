@@ -57,6 +57,7 @@
 | Safe Remediation (v1) | `GET /api/v1/remediation/actions`, `GET /api/v1/remediation/stats`, `GET /api/v1/remediation/executions`, `GET .../executions/{id}` | Authenticated (`tenant_id` isolated) | Allowlisted action catalog & schemas, per-action recovery success statistics, execution audit trail & before/after health |
 | Safe Remediation (v1) | `PUT /api/v1/remediation/runbooks/{id}/config`, `POST /api/v1/remediation/executions`, `POST .../executions/{id}/{execute,cancel,rollback}` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Configure structured runbooks, request allowlisted remediation, execute approved runs, cancel & trigger safe rollback |
 | Safe Remediation (v1) | `POST /api/v1/remediation/executions/{id}/approve`, `POST /api/v1/remediation/executions/{id}/reject` | `ORGANIZATION_OWNER`, `ADMIN` | Explicit approval/rejection gate for risky remediation actions |
+| Reliability Analytics (v1) | `GET /api/v1/analytics/reliability?organizationId=&from=&to=&applicationId=&serviceId=&severity=` | Authenticated (`tenant_id` isolated, `403` on cross-org filter) | Aggregated reliability analytics (incident frequency, MTTA/MTTR by severity, service availability, recurring patterns, anomaly frequency, false-positive ratios, RCA performance, regression coverage, experiment pass trend, deployment risk history) |
 
 ---
 

@@ -29,6 +29,7 @@ interface RegressionPanelProps {
   services: ServiceView[];
   incidents: IncidentView[];
   canMutate: boolean;
+  initialFocus?: 'scenarios' | 'executions';
   preselectedScenarioId?: string | null;
   onScenarioConsumed?: () => void;
 }
@@ -65,6 +66,7 @@ export const RegressionPanel: React.FC<RegressionPanelProps> = ({
   services,
   incidents,
   canMutate,
+  initialFocus = 'scenarios',
   preselectedScenarioId,
   onScenarioConsumed,
 }) => {
@@ -413,6 +415,11 @@ export const RegressionPanel: React.FC<RegressionPanelProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* Summary KPI strip */}
+      {initialFocus === 'executions' && (
+        <div className="event-row" style={{ borderColor: 'rgba(79, 93, 255, 0.45)' }}>
+          <strong>Isolated Experiment Execution Console</strong> — Select any approved or verified scenario below to run an isolated staging fault injection, cancel active runs, inspect live step logs, and compare <code>Before → During → After</code> metrics.
+        </div>
+      )}
       <div className="kpi-grid">
         <div className="kpi-card">
           <div className="kpi-label">Scenario Library</div>

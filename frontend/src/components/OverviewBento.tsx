@@ -13,6 +13,7 @@ import type {
   AnalyticsView,
   IncidentView,
   OutboxEventView,
+  ReliabilityAnalyticsView,
   RunbookView,
   ServiceView,
   UserView,
@@ -24,6 +25,8 @@ interface OverviewBentoProps {
   incidents: IncidentView[];
   services: ServiceView[];
   analytics: AnalyticsView | null;
+  reliabilityAnalytics: ReliabilityAnalyticsView | null;
+  loadingAnalytics?: boolean;
   members: UserView[];
   outboxEvents: OutboxEventView[];
   runbooks: RunbookView[];
@@ -54,6 +57,8 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
   incidents,
   services,
   analytics,
+  reliabilityAnalytics,
+  loadingAnalytics = false,
   members,
   outboxEvents,
   runbooks,
@@ -100,9 +105,9 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
         ? 100
         : Math.round((outboxPublished * 100) / outboxEvents.length);
 
-    const openPct = incidents.length === 0 ? 34 : Math.round((open * 100) / total);
-    const ackPct = incidents.length === 0 ? 46 : Math.round((acked * 100) / total);
-    const resPct = incidents.length === 0 ? 20 : Math.max(5, 100 - openPct - ackPct);
+    const openPct = incidents.length === 0 ? 0 : Math.round((open * 100) / total);
+    const ackPct = incidents.length === 0 ? 0 : Math.round((acked * 100) / total);
+    const resPct = incidents.length === 0 ? 0 : Math.max(0, 100 - openPct - ackPct);
 
     return {
       open,
@@ -244,9 +249,9 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
                 <div className="tabs" style={{ margin: 0, padding: 3 }}>
                   {(
                     [
-                      ['12m', '12 months'],
+                      ['12m', 'All buckets'],
                       ['30d', '30 days'],
-                      ['1w', '1 week'],
+                      ['1w', '7 days'],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -262,104 +267,93 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
                 </div>
               </div>
 
-              <div style={{ position: 'relative', height: 195 }}>
-                <svg viewBox="0 0 600 185" style={{ width: '100%', height: '100%' }}>
-                  <defs>
-                    <filter id="glow-blue" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="4" result="blur" />
-                      <feMerge>
-                        <feMergeNode in="blur" />
-                        <feMergeNode in="SourceGraphic" />
-                      </feMerge>
-                    </filter>
-                  </defs>
-                  {[35, 75, 115, 155].map((y, idx) => (
-                    <g key={y}>
-                      <line
-                        x1="34"
-                        y1={y}
-                        x2="588"
-                        y2={y}
-                        stroke="rgba(255,255,255,0.06)"
-                        strokeDasharray="3 4"
-                      />
-                      <text x="6" y={y + 4} fill="#6b6d78" fontSize="10">
-                        {[400, 300, 200, 100][idx]}
-                      </text>
-                    </g>
-                  ))}
+              {(() => {
+                const fullSeries = reliabilityAnalytics?.incidentFrequency ?? [];
+                const sliceCount = timeframe === '1w' ? 7 : timeframe === '30d' ? 30 : fullSeries.length;
+                const visibleSeries = fullSeries.slice(-Math.max(1, sliceCount));
+                const anyIncidents = visibleSeries.some((p) => p.total > 0);
+                const maxVal = Math.max(1, ...visibleSeries.map((p) => p.total));
 
-                  {/* Blue smooth wave */}
-                  <path
-                    d={
-                      timeframe === '1w'
-                        ? 'M36 95 C90 45, 130 140, 190 105 C240 75, 290 50, 345 92 C400 135, 455 55, 515 70 C545 78, 570 60, 586 48'
-                        : 'M36 52 C90 60, 110 140, 160 100 C210 60, 235 148, 285 95 C330 48, 375 130, 430 85 C485 45, 525 110, 586 58'
-                    }
-                    fill="none"
-                    stroke="#4f5dff"
-                    strokeWidth="2.2"
-                  />
+                if (loadingAnalytics && fullSeries.length === 0) {
+                  return (
+                    <div className="empty-box" style={{ height: 195, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      Loading real-time incident series...
+                    </div>
+                  );
+                }
 
-                  {/* Pink smooth wave */}
-                  <path
-                    d={
-                      timeframe === '12m'
-                        ? 'M36 145 C90 130, 135 60, 195 100 C255 140, 300 110, 360 120 C420 130, 470 72, 530 112 C560 130, 575 120, 586 115'
-                        : 'M36 140 C85 135, 105 90, 145 125 C185 155, 205 62, 245 118 C280 158, 305 102, 345 138 C385 162, 415 80, 455 108 C495 135, 535 90, 586 135'
-                    }
-                    fill="none"
-                    stroke="#ec2770"
-                    strokeWidth="2.2"
-                  />
+                if (!anyIncidents) {
+                  return (
+                    <div className="empty-box" style={{ height: 195, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 16 }}>
+                      No incidents recorded in this {timeframe === '1w' ? '7-day' : '30-day'} window. Real incidents and alerts will chart here automatically.
+                    </div>
+                  );
+                }
 
-                  {/* Highlighted point */}
-                  <circle
-                    cx="326"
-                    cy="74"
-                    r="11"
-                    fill="rgba(79, 93, 255, 0.25)"
-                  />
-                  <circle
-                    cx="326"
-                    cy="74"
-                    r="5.5"
-                    fill="#9aa5ff"
-                    stroke="#ffffff"
-                    strokeWidth="2"
-                    filter="url(#glow-blue)"
-                  />
+                return (
+                  <div style={{ position: 'relative', height: 195 }}>
+                    <svg viewBox="0 0 600 185" style={{ width: '100%', height: '100%' }}>
+                      {[0, 0.5, 1].map((frac, idx) => {
+                        const y = 26 + frac * 114;
+                        const labelVal = Math.round(maxVal * (1 - frac));
+                        return (
+                          <g key={idx}>
+                            <line
+                              x1="34"
+                              y1={y}
+                              x2="586"
+                              y2={y}
+                              stroke="rgba(255,255,255,0.06)"
+                              strokeDasharray="3 4"
+                            />
+                            <text x="6" y={y + 4} fill="#6b6d78" fontSize="10">
+                              {labelVal}
+                            </text>
+                          </g>
+                        );
+                      })}
 
-                  <g transform="translate(338, 38)">
-                    <rect
-                      width="112"
-                      height="42"
-                      rx="10"
-                      fill="#2d2f38"
-                      stroke="rgba(255,255,255,0.1)"
-                    />
-                    <text x="10" y="17" fill="#d0d2dc" fontSize="10" fontWeight="600">
-                      Live Snapshot
-                    </text>
-                    <text x="10" y="32" fill="#8c8e99" fontSize="10">
-                      {incidents.length} Incidents ({stats.totalAlerts} alerts)
-                    </text>
-                  </g>
-
-                  {['T-5', 'T-4', 'T-3', 'Today', 'Next', 'SLA'].map((lbl, i) => (
-                    <text
-                      key={lbl}
-                      x={62 + i * 96}
-                      y="178"
-                      fill="#7e808c"
-                      fontSize="10"
-                      textAnchor="middle"
-                    >
-                      {lbl}
-                    </text>
-                  ))}
-                </svg>
-              </div>
+                      {(() => {
+                        const pts = visibleSeries.map((p, idx) => {
+                          const x =
+                            visibleSeries.length === 1
+                              ? 310
+                              : 40 + (idx / (visibleSeries.length - 1)) * 540;
+                          const yTot = 140 - (p.total / maxVal) * 114;
+                          const yRes = 140 - (p.resolved / maxVal) * 114;
+                          return { x, yTot, yRes, p };
+                        });
+                        const totLine = pts.map((pt) => `${pt.x.toFixed(1)},${pt.yTot.toFixed(1)}`).join(' ');
+                        const resLine = pts.map((pt) => `${pt.x.toFixed(1)},${pt.yRes.toFixed(1)}`).join(' ');
+                        return (
+                          <>
+                            <polyline fill="none" stroke="#4f5dff" strokeWidth="2.4" points={totLine} />
+                            <polyline fill="none" stroke="#ec2770" strokeWidth="2.0" strokeDasharray="4 3" points={resLine} />
+                            {pts.map((pt, idx) => (
+                              <g key={pt.p.date}>
+                                {pt.p.total > 0 && (
+                                  <circle cx={pt.x} cy={pt.yTot} r="4" fill="#9aa5ff" stroke="#ffffff" strokeWidth="1.5">
+                                    <title>{`${pt.p.date}: ${pt.p.total} incident(s), ${pt.p.resolved} resolved`}</title>
+                                  </circle>
+                                )}
+                                {(idx === 0 || idx === pts.length - 1 || idx % Math.max(1, Math.floor(pts.length / 5)) === 0) && (
+                                  <text x={pt.x} y="172" fill="#7e808c" fontSize="9.5" textAnchor="middle">
+                                    {pt.p.date.slice(5)}
+                                  </text>
+                                )}
+                              </g>
+                            ))}
+                          </>
+                        );
+                      })()}
+                    </svg>
+                    <div className="chart-legend" style={{ marginTop: -8 }}>
+                      <span><i style={{ background: '#4f5dff' }} /> Total Incidents</span>
+                      <span><i style={{ background: '#ec2770' }} /> Resolved</span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -386,7 +380,7 @@ export const OverviewBento: React.FC<OverviewBentoProps> = ({
           <div className="tilted-stack">
             <div
               className="tilted-white-card"
-              onClick={() => onNavigate('incidents')}
+              onClick={() => onNavigate('org-settings')}
             >
               <span>Priority (Critical)</span>
               <span className="tilted-badge">{stats.critical}</span>

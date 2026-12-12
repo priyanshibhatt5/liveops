@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface IncidentSimilarityFeedbackRepository extends JpaRepository<IncidentSimilarityFeedback, UUID> {
+    List<IncidentSimilarityFeedback> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
     List<IncidentSimilarityFeedback> findByTenantIdAndIncidentIdOrderByCreatedAtDesc(UUID tenantId, UUID incidentId);
     Optional<IncidentSimilarityFeedback> findByTenantIdAndIncidentIdAndSimilarIncidentId(
             UUID tenantId, UUID incidentId, UUID similarIncidentId);

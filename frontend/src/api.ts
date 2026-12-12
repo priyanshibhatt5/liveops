@@ -4,7 +4,11 @@ import type {
   AnomalyDetectionView,
   ApiKeyMetadata,
   ApplicationView,
+  AuditPageView,
   AuthResponse,
+  OrganizationView,
+  ReliabilityAnalyticsView,
+  TeamMemberView,
   BatchIngestionResult,
   BlastRadiusView,
   CreatedApiKeyView,
@@ -153,6 +157,66 @@ export const api = {
       { method: 'POST', body: JSON.stringify(body) },
       token
     ),
+
+  getOrganization: (token: string) =>
+    request<OrganizationView>('/api/v1/organizations/current', {}, token),
+
+  updateOrganization: (token: string, name: string) =>
+    request<OrganizationView>(
+      '/api/v1/organizations/current',
+      { method: 'PATCH', body: JSON.stringify({ name }) },
+      token
+    ),
+
+  listTeamMembers: (token: string, teamId: string) =>
+    request<TeamMemberView[]>(`/api/v1/teams/${teamId}/members`, {}, token),
+
+  addTeamMember: (token: string, teamId: string, body: { userId: string; role?: string }) =>
+    request<TeamMemberView>(
+      `/api/v1/teams/${teamId}/members`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  removeTeamMember: (token: string, teamId: string, userId: string) =>
+    request<void>(`/api/v1/teams/${teamId}/members/${userId}`, { method: 'DELETE' }, token),
+
+  listAuditLogs: (token: string, filters?: { action?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams({
+      page: String(filters?.page ?? 0),
+      size: String(filters?.size ?? 25),
+    });
+    if (filters?.action && filters.action.trim()) {
+      qs.set('action', filters.action.trim());
+    }
+    return request<AuditPageView>(`/api/v1/audit-logs?${qs.toString()}`, {}, token);
+  },
+
+  reliabilityAnalytics: (
+    token: string,
+    filters?: {
+      organizationId?: string;
+      from?: string;
+      to?: string;
+      applicationId?: string;
+      serviceId?: string;
+      severity?: IncidentSeverity;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (filters?.organizationId) qs.set('organizationId', filters.organizationId);
+    if (filters?.from) qs.set('from', filters.from);
+    if (filters?.to) qs.set('to', filters.to);
+    if (filters?.applicationId) qs.set('applicationId', filters.applicationId);
+    if (filters?.serviceId) qs.set('serviceId', filters.serviceId);
+    if (filters?.severity) qs.set('severity', filters.severity);
+    const query = qs.toString();
+    return request<ReliabilityAnalyticsView>(
+      `/api/v1/analytics/reliability${query ? `?${query}` : ''}`,
+      {},
+      token
+    );
+  },
 
   listApplications: (token: string) =>
     request<ApplicationView[]>('/api/v1/applications', {}, token),

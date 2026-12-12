@@ -20,8 +20,10 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const [severityFilter, setSeverityFilter] = useState<'ALL' | IncidentSeverity>('ALL');
   const [serviceFilter, setServiceFilter] = useState<string>('ALL');
   const [searchText, setSearchText] = useState('');
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const PAGE_SIZE = 10;
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
@@ -59,7 +61,10 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     );
   });
 
-  const selected = visibleAlerts.find((a) => a.id === selectedAlertId) ?? visibleAlerts[0] ?? null;
+  const totalPages = Math.max(1, Math.ceil(visibleAlerts.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pagedAlerts = visibleAlerts.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const selected = visibleAlerts.find((a) => a.id === selectedAlertId) ?? pagedAlerts[0] ?? null;
   const serviceNameFor = (id: string | null) =>
     id ? services.find((s) => s.id === id)?.name ?? id : 'Unassigned';
 
@@ -137,12 +142,14 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         {error && <div className="error-banner" style={{ marginBottom: 12 }}>{error}</div>}
 
         <div className="list">
-          {visibleAlerts.length === 0 ? (
+          {loading && alerts.length === 0 ? (
+            <div className="empty-box">Loading alerts feed...</div>
+          ) : pagedAlerts.length === 0 ? (
             <div className="muted">
               No ingested alerts found. Trigger an Alertmanager webhook, API alert, health failure, or metric anomaly.
             </div>
           ) : (
-            visibleAlerts.map((al) => (
+            pagedAlerts.map((al) => (
               <div
                 key={al.id}
                 className={`item-card ${selected?.id === al.id ? 'selected' : ''}`}
@@ -167,6 +174,30 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               </div>
             ))
           )}
+        </div>
+
+        <div className="row-between" style={{ marginTop: 12 }}>
+          <span className="muted" style={{ fontSize: '0.78rem' }}>
+            Page {safePage + 1} of {totalPages}
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={safePage <= 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={safePage + 1 >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 

@@ -129,6 +129,11 @@ Evaluated using `GroupShuffleSplit` by independent `episode_id` to prevent telem
 - **RBAC, Approvals & Concurrency:** Enforces `ORGANIZATION_OWNER` / `ADMIN` explicit approval gates for high-risk actions, per-service concurrency locks (`409 Conflict`), bounded safe retries (`0–3`), hard timeouts (`5–120s`), and runtime cancellation.
 - **Independent Recovery Verification & Rollback:** Never equates HTTP `200` with recovery—captures before/after target health and error rates, records success/failure statistics, and supports reversible action rollback (e.g., scaling replicas back or resuming workers).
 
+### 7. Reliability Analytics & 22-Page Engineering Console
+- **Real Database-Backed Analytics (`GET /api/v1/analytics/reliability`):** Computes incident frequency, MTTA/MTTR by severity, per-service availability, recurring incident fingerprints, anomaly detection rate, false-positive & operator helpfulness ratios, RCA ranking performance, regression suite coverage, experiment pass trend, and deployment risk history.
+- **Multi-Dimensional Filtering & Isolation:** Filter across date range (`from`/`to`), Application, Service, Severity, and Organization (`403` enforced on cross-organization access).
+- **Complete 22-View UI Architecture:** Responsive dark bento interface with grouped sidebar navigation, URL hash synchronization, search & pagination across queues/logs, and loading/error/empty states covering Authentication, Onboarding, Main Dashboard, Applications, Services, Topology, Telemetry/Health, Alerts, Incident List/Details/Live Room, Historical Incidents, Intelligence Centre, Regression Scenarios, Experiment Execution, Deployment Risk, GitHub Integrations, Remediation & Runbooks, Reliability Analytics, Organization Settings, Teams & Users, and Audit Logs.
+
 ---
 
 ## Repository Structure
@@ -150,6 +155,7 @@ liveops/
 │   │   │   ├── experiments/     # Incident-to-Regression scenarios & isolated runner
 │   │   │   ├── deployments/     # GitHub OAuth/webhooks, change impact & policy gate
 │   │   │   ├── remediation/     # Allowlisted recovery, approvals, retries, rollback & health check
+│   │   │   ├── analytics/       # Filtered 11-metric reliability & deployment analytics API
 │   │   │   └── audit/           # Tenant-scoped immutable audit logs
 │   │   └── domain|repository|security|service|web/
 │   └── src/main/resources/db/migration/   # Flyway V1–V13 SQL migrations
@@ -211,8 +217,8 @@ All suites below have been executed directly in this repository:
 
 | Component | Command | Observed Result |
 | --- | --- | --- |
-| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 26, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `05:25 min`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, and Safe Remediation (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
-| **Frontend (`frontend/`)** | `npm run build` | `tsc -b && vite build` passed (`✓ built in 9.29s`). |
+| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 27, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `06:04 min`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
+| **Frontend (`frontend/`)** | `npm test && npm run build` | `3/3` UI/API contract tests passed (`1.41s`), `tsc -b && vite build` passed (`✓ built in 22.39s`), plus live browser E2E walkthrough across all 22 routes on `:5173`. |
 | **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 11 tests in 1.908s - OK` (episode-split evaluation, protected training auth, similarity clustering, rule-based recurrence, hybrid release risk). |
 | **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 4 tests in 0.704s - OK` (component health, Prometheus metrics, controlled fault injection, allowlisted remediation & reset). |
 
@@ -221,7 +227,7 @@ All suites below have been executed directly in this repository:
 ## Documentation Index
 
 - [**ARCHITECTURE.md**](docs/ARCHITECTURE.md) — System design, modular monolith boundaries, sync vs async workflows
-- [**DATABASE_DESIGN.md**](docs/DATABASE_DESIGN.md) — Schema & Flyway migration reference (`V1`–`V12`)
+- [**DATABASE_DESIGN.md**](docs/DATABASE_DESIGN.md) — Schema & Flyway migration reference (`V1`–`V13`)
 - [**API_DOCUMENTATION.md**](docs/API_DOCUMENTATION.md) — Versioned REST & ML endpoints and auth contracts
 - [**WEBSOCKET_PROTOCOL.md**](docs/WEBSOCKET_PROTOCOL.md) — STOMP topics, room presence, and reconnect delta catch-up
 - [**ML_DESIGN.md**](docs/ML_DESIGN.md) — Feature schemas, leakage prevention, evaluation reports & sample requests

@@ -7,12 +7,19 @@ export type WorkspaceTab =
   | 'telemetry'
   | 'alerts'
   | 'incidents'
+  | 'incident-details'
+  | 'incident-room'
+  | 'historical-incidents'
   | 'intelligence'
   | 'regression'
+  | 'experiments'
   | 'deployments'
+  | 'integrations'
   | 'runbooks'
   | 'analytics'
-  | 'team';
+  | 'org-settings'
+  | 'team'
+  | 'audit-logs';
 export type ServiceHealthStatus = 'UNKNOWN' | 'HEALTHY' | 'DEGRADED' | 'DOWN';
 export type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'INVESTIGATING' | 'RESOLVED';
 export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -978,5 +985,211 @@ export interface RemediationStatsSummaryView {
   rolledBackCount: number;
   overallSuccessRatePct: number | null;
   byAction: ActionSuccessStat[];
+}
+
+export interface OrganizationView {
+  id: string;
+  name: string;
+  slug: string;
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface TeamMemberView {
+  id: string;
+  teamId: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  role: string;
+  joinedAt: string;
+}
+
+export interface AuditLogView {
+  id: string;
+  actorUserId: string | null;
+  actorEmail: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  details: string | null;
+  correlationId: string | null;
+  createdAt: string;
+}
+
+export interface AuditPageView {
+  content: AuditLogView[];
+  totalElements: number;
+  totalPages: number;
+  number: number;
+  size: number;
+}
+
+export interface ReliabilityFilterSummary {
+  organizationId: string;
+  organizationName: string;
+  from: string;
+  to: string;
+  applicationId: string | null;
+  serviceId: string | null;
+  severity: IncidentSeverity | null;
+  servicesMatchedCount: number;
+}
+
+export interface ReliabilitySummaryMetrics {
+  totalIncidents: number;
+  openIncidents: number;
+  acknowledgedOrInvestigatingIncidents: number;
+  resolvedIncidents: number;
+  slaBreachedIncidents: number;
+  slaCompliancePercent: number;
+  meanTimeToAckSeconds: number;
+  meanTimeToResolveSeconds: number;
+  overallAvailabilityPercent: number;
+  recurringIncidentCount: number;
+  recurrenceRatePercent: number;
+  totalAlertsInPeriod: number;
+  deduplicatedAlertsSaved: number;
+  remediationExecutionsCount: number;
+  remediationVerificationRatePercent: number | null;
+}
+
+export interface IncidentFrequencyPoint {
+  date: string;
+  total: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  resolved: number;
+}
+
+export interface SeverityLatencyStat {
+  severity: string;
+  incidentCount: number;
+  meanTimeToAckSeconds: number;
+  meanTimeToResolveSeconds: number;
+  slaBreachedCount: number;
+}
+
+export interface ServiceAvailabilityPoint {
+  serviceId: string;
+  serviceName: string;
+  status: string;
+  totalChecks: number;
+  healthyChecks: number;
+  availabilityPercent: number;
+  avgLatencyMs: number;
+  incidentCount: number;
+  scenarioCount: number;
+  verifiedScenarioCount: number;
+}
+
+export interface RecurringPatternView {
+  fingerprint: string;
+  sampleTitle: string;
+  occurrenceCount: number;
+  lastSeenAt: string;
+  latestIncidentId: string;
+}
+
+export interface AnomalyFrequencyPoint {
+  date: string;
+  evaluatedCount: number;
+  anomalousCount: number;
+  avgAnomalyScore: number;
+}
+
+export interface AnomalySummaryView {
+  totalEvaluated: number;
+  totalAnomalous: number;
+  anomalyRatePercent: number;
+  dailySeries: AnomalyFrequencyPoint[];
+}
+
+export interface FalsePositiveSummary {
+  feedbackFalsePositiveRatePercent: number | null;
+  unhelpfulFeedbackCount: number;
+  totalFeedbackCount: number;
+  nonEscalatedAnomalyCount: number;
+  totalAnomalousReadingsCount: number;
+  nonEscalatedAnomalyRatioPercent: number;
+  deduplicatedAlertsSaved: number;
+  insufficientFeedbackData: boolean;
+  methodologyNote: string;
+}
+
+export interface RootCausePerformanceView {
+  snapshotsComputed: number;
+  mlEngineSnapshots: number;
+  heuristicFallbackSnapshots: number;
+  averageTopCandidateScorePercent: number;
+  operatorHelpfulRatePercent: number | null;
+  helpfulFeedbackCount: number;
+  totalFeedbackCount: number;
+}
+
+export interface RegressionCoverageView {
+  totalServicesInScope: number;
+  servicesWithVerifiedScenarios: number;
+  serviceCoveragePercent: number;
+  totalScenarios: number;
+  verifiedScenarios: number;
+  approvedScenarios: number;
+  candidateScenarios: number;
+}
+
+export interface ExperimentOutcomeTrendPoint {
+  date: string;
+  total: number;
+  passed: number;
+  failed: number;
+}
+
+export interface ExperimentSuccessSummary {
+  totalExecutions: number;
+  passedExecutions: number;
+  failedExecutions: number;
+  cancelledOrTimedOutExecutions: number;
+  passRatePercent: number | null;
+  dailyTrend: ExperimentOutcomeTrendPoint[];
+}
+
+export interface DeploymentRiskHistoryPoint {
+  assessmentId: string;
+  serviceId: string | null;
+  serviceName: string;
+  repoFullName: string | null;
+  prNumber: number | null;
+  commitSha: string | null;
+  riskScore: number;
+  decision: DeploymentDecision;
+  experimentExecuted: boolean;
+  evaluatedAt: string;
+}
+
+export interface DeploymentRiskSummary {
+  totalAssessments: number;
+  passCount: number;
+  warningCount: number;
+  blockCount: number;
+  averageRiskScore: number;
+  experimentsExecutedCount: number;
+  history: DeploymentRiskHistoryPoint[];
+}
+
+export interface ReliabilityAnalyticsView {
+  filters: ReliabilityFilterSummary;
+  summary: ReliabilitySummaryMetrics;
+  incidentFrequency: IncidentFrequencyPoint[];
+  latencyBySeverity: SeverityLatencyStat[];
+  serviceAvailability: ServiceAvailabilityPoint[];
+  recurringPatterns: RecurringPatternView[];
+  anomalyFrequency: AnomalySummaryView;
+  falsePositiveMetrics: FalsePositiveSummary;
+  rootCausePerformance: RootCausePerformanceView;
+  regressionCoverage: RegressionCoverageView;
+  experimentSuccess: ExperimentSuccessSummary;
+  deploymentRisk: DeploymentRiskSummary;
 }
 

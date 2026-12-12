@@ -49,7 +49,10 @@ interface IncidentsPanelProps {
   sharedNotes?: SharedNotesView | null;
   wsConnected?: boolean;
   canMutate: boolean;
+  viewMode?: 'split' | 'details' | 'room';
+  initialSearchQuery?: string;
   onSelectIncident: (id: string) => void;
+  onOpenMode?: (mode: 'incidents' | 'incident-details' | 'incident-room') => void;
   onIncidentUpdated: (inc: IncidentView) => void;
   onEventAppended: (ev: IncidentEventView) => void;
   onSendStompChat?: (incidentId: string, message: string, clientMessageId: string) => boolean;
@@ -112,7 +115,10 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   sharedNotes = null,
   wsConnected = false,
   canMutate,
+  viewMode = 'split',
+  initialSearchQuery = '',
   onSelectIncident,
+  onOpenMode,
   onIncidentUpdated,
   onEventAppended,
   onSendStompChat,
@@ -125,7 +131,13 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | 'ALL'>('ALL');
   const [severityFilter, setSeverityFilter] = useState<IncidentSeverity | 'ALL'>('ALL');
   const [serviceFilter, setServiceFilter] = useState<string>('ALL');
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(initialSearchQuery);
+  const [listPage, setListPage] = useState(0);
+  const PAGE_SIZE = 10;
+
+  useEffect(() => {
+    setSearchText(initialSearchQuery);
+  }, [initialSearchQuery]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
 
@@ -171,6 +183,10 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
 
   const selectedIncident =
     incidents.find((i) => i.id === selectedIncidentId) ?? filteredIncidents[0] ?? null;
+
+  const totalListPages = Math.max(1, Math.ceil(filteredIncidents.length / PAGE_SIZE));
+  const safeListPage = Math.min(listPage, totalListPages - 1);
+  const pagedIncidents = filteredIncidents.slice(safeListPage * PAGE_SIZE, safeListPage * PAGE_SIZE + PAGE_SIZE);
 
   const loadIncidentExtras = useCallback(
     async (incId: string) => {
@@ -309,7 +325,8 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
   };
 
   return (
-    <section className="workspace-grid">
+    <section className={viewMode === 'split' ? 'workspace-grid' : ''}>
+      {viewMode === 'split' && (
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">
@@ -425,12 +442,12 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
         )}
 
         <div className="list">
-          {filteredIncidents.length === 0 ? (
+          {pagedIncidents.length === 0 ? (
             <div className="muted">
               No incidents match the selected filters. Inject a ShopFlow fault or send an Alertmanager webhook to trigger automatic incident creation.
             </div>
           ) : (
-            filteredIncidents.map((inc) => (
+            pagedIncidents.map((inc) => (
               <div
                 key={inc.id}
                 className={`item-card ${selectedIncident?.id === inc.id ? 'selected' : ''}`}
@@ -461,9 +478,79 @@ export const IncidentsPanel: React.FC<IncidentsPanelProps> = ({
             ))
           )}
         </div>
+
+        <div className="row-between" style={{ marginTop: 12 }}>
+          <span className="muted" style={{ fontSize: '0.78rem' }}>
+            Page {safeListPage + 1} of {totalListPages} ({filteredIncidents.length} total)
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={safeListPage <= 0}
+              onClick={() => setListPage((p) => Math.max(0, p - 1))}
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={safeListPage + 1 >= totalListPages}
+              onClick={() => setListPage((p) => Math.min(totalListPages - 1, p + 1))}
+            >
+              Next
+            </button>
+          </div>
+        </div>
       </div>
+      )}
 
       <div className="card">
+        {viewMode !== 'split' && (
+          <div className="row-between" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: 240 }}
+                aria-label="Select active incident"
+                value={selectedIncident?.id ?? ''}
+                onChange={(e) => e.target.value && onSelectIncident(e.target.value)}
+              >
+                {incidents.length === 0 && <option value="">No incidents available</option>}
+                {incidents.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    [{i.severity}] {i.title} ({i.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+            {onOpenMode && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onOpenMode('incidents')}
+                >
+                  Incident Queue
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${viewMode === 'details' ? '' : 'btn-secondary'}`}
+                  onClick={() => onOpenMode('incident-details')}
+                >
+                  Details &amp; SLA
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${viewMode === 'room' ? '' : 'btn-secondary'}`}
+                  onClick={() => onOpenMode('incident-room')}
+                >
+                  Live Room
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {!selectedIncident ? (
           <div className="muted">Select an incident to inspect SLA timers, correlated alerts, timeline, and war-room chat.</div>
         ) : (

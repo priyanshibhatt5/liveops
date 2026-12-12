@@ -1,27 +1,46 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BarChart3,
   Bell,
   BookOpen,
+  Brain,
+  Building2,
+  FileClock,
+  FlaskConical,
   GitBranch,
+  GitPullRequest,
+  History,
+  Layers,
+  LayoutDashboard,
   LogOut,
+  Menu,
+  MessageSquare,
   Plus,
-  RefreshCw,
-  RotateCcw,
+  Rocket,
   Search,
+  Server,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Users,
   Wifi,
   WifiOff,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { api } from './api';
 import { createLiveOpsStompClient, type LiveOpsSocketHandle } from './ws';
 import { AlertsPanel } from './components/AlertsPanel';
+import { AnalyticsPanel } from './components/AnalyticsPanel';
 import { ApplicationsPanel } from './components/ApplicationsPanel';
+import { AuditLogsPanel } from './components/AuditLogsPanel';
 import { DependencyGraph } from './components/DependencyGraph';
+import { HistoricalIncidentsPanel } from './components/HistoricalIncidentsPanel';
 import { IncidentsPanel } from './components/IncidentsPanel';
 import { IntelligencePanel } from './components/IntelligencePanel';
+import { OrgSettingsPanel } from './components/OrgSettingsPanel';
 import { RegressionPanel } from './components/RegressionPanel';
 import { DeploymentsPanel } from './components/DeploymentsPanel';
 import { RemediationPanel } from './components/RemediationPanel';
@@ -39,12 +58,12 @@ import type {
   EscalationPolicyView,
   GitHubActivityView,
   IncidentEventView,
-  IncidentSeverity,
   IncidentView,
   NotificationChannelView,
   NotificationLogView,
   OnlineResponderView,
   OutboxEventView,
+  ReliabilityAnalyticsView,
   Role,
   RoomParticipantView,
   RunbookView,
@@ -59,21 +78,33 @@ import type {
 const TOKEN_STORAGE_KEY = 'liveops_token';
 const REFRESH_STORAGE_KEY = 'liveops_refresh_token';
 
-function formatTime(iso: string | null): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
+const VALID_TABS = new Set<WorkspaceTab>([
+  'overview',
+  'applications',
+  'services',
+  'topology',
+  'telemetry',
+  'alerts',
+  'incidents',
+  'incident-details',
+  'incident-room',
+  'historical-incidents',
+  'intelligence',
+  'regression',
+  'experiments',
+  'deployments',
+  'integrations',
+  'runbooks',
+  'analytics',
+  'org-settings',
+  'team',
+  'audit-logs',
+]);
 
-function formatDurationSeconds(sec: number): string {
-  if (!sec) return '0s';
-  if (sec < 60) return `${Math.round(sec)}s`;
-  const mins = Math.floor(sec / 60);
-  const rem = Math.round(sec % 60);
-  return `${mins}m ${rem}s`;
+function readTabFromHash(): WorkspaceTab {
+  if (typeof window === 'undefined') return 'overview';
+  const raw = window.location.hash.replace(/^#\/?/, '').trim() as WorkspaceTab;
+  return VALID_TABS.has(raw) ? raw : 'overview';
 }
 
 export default function App() {
@@ -89,7 +120,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   // Workspace data
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('overview');
+  const [activeTab, setActiveTabState] = useState<WorkspaceTab>(() => readTabFromHash());
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [appFilterForServices, setAppFilterForServices] = useState<string>('ALL');
   const [telemetryServiceId, setTelemetryServiceId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -99,6 +131,8 @@ export default function App() {
   const [members, setMembers] = useState<UserView[]>([]);
   const [onlineResponders, setOnlineResponders] = useState<OnlineResponderView[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsView | null>(null);
+  const [reliabilityAnalytics, setReliabilityAnalytics] = useState<ReliabilityAnalyticsView | null>(null);
+  const [loadingReliability, setLoadingReliability] = useState(false);
   const [policies, setPolicies] = useState<EscalationPolicyView[]>([]);
   const [outboxEvents, setOutboxEvents] = useState<OutboxEventView[]>([]);
   const [deadLetters, setDeadLetters] = useState<DeadLetterEventView[]>([]);
@@ -122,40 +156,48 @@ export default function App() {
   selectedIncidentIdRef.current = selectedIncidentId;
   incidentEventsRef.current = incidentEvents;
 
-  // Team member & org team creation
+  // Team member assignment & org team creation
   const [teams, setTeams] = useState<TeamView[]>([]);
   const [applications, setApplications] = useState<ApplicationView[]>([]);
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamDesc, setNewTeamDesc] = useState('');
+  const [assignTeamId, setAssignTeamId] = useState('');
+  const [assignUserId, setAssignUserId] = useState('');
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberPassword, setMemberPassword] = useState('Password123!');
   const [memberRole, setMemberRole] = useState<Role>('ENGINEER');
 
-  // Policy & Dependency forms
-  const [policyName, setPolicyName] = useState('Default P1 Escalation');
-  const [ackTimeout, setAckTimeout] = useState(5);
-  const [resolveSla, setResolveSla] = useState(30);
-  const [escalateToUserId, setEscalateToUserId] = useState('');
-  const [policyWebhookUrl, setPolicyWebhookUrl] = useState('');
+  // Dependency & Runbook forms
   const [depSourceId, setDepSourceId] = useState('');
   const [depTargetId, setDepTargetId] = useState('');
-
-  // Runbook & Channel forms
   const [rbTitle, setRbTitle] = useState('');
   const [rbServiceId, setRbServiceId] = useState('');
   const [rbSteps, setRbSteps] = useState('1. Check error logs\n2. Inspect DB connection pool');
   const [rbActionLabel, setRbActionLabel] = useState('');
   const [rbActionUrl, setRbActionUrl] = useState('');
-  const [chName, setChName] = useState('On-Call Slack');
-  const [chType, setChType] = useState<'SLACK' | 'WEBHOOK' | 'EMAIL'>('EMAIL');
-  const [chTarget, setChTarget] = useState('oncall@acme.io');
-  const [chSeverity, setChSeverity] = useState<IncidentSeverity>('HIGH');
+
+  const setActiveTab = useCallback((nextTab: WorkspaceTab) => {
+    setActiveTabState(nextTab);
+    setMobileNavOpen(false);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/${nextTab}`) {
+      window.location.hash = `#/${nextTab}`;
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleHash = () => {
+      setActiveTabState(readTabFromHash());
+    };
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, []);
 
   const canAdmin = user?.role === 'ORGANIZATION_OWNER' || user?.role === 'ADMIN';
   const canMutate = canAdmin || user?.role === 'ENGINEER';
 
   const loadWorkspace = useCallback(async (jwt: string) => {
+    setLoadingReliability(true);
     try {
       const [
         me,
@@ -174,6 +216,7 @@ export default function App() {
         orgTeams,
         apps,
         dlq,
+        relStats,
       ] = await Promise.all([
         api.me(jwt),
         api.listServices(jwt),
@@ -191,12 +234,14 @@ export default function App() {
         api.listTeams(jwt),
         api.listApplications(jwt),
         api.listDeadLetters(jwt),
+        api.reliabilityAnalytics(jwt),
       ]);
       setUser(me);
       setServices(svcs);
       setIncidents(incs);
       setMembers(team);
       setAnalytics(stats);
+      setReliabilityAnalytics(relStats);
       setPolicies(pols);
       setDependencies(deps);
       setOutboxEvents(outbox);
@@ -230,13 +275,16 @@ export default function App() {
       setRefreshToken(null);
       setUser(null);
       setError(err instanceof Error ? err.message : 'Session expired');
+    } finally {
+      setLoadingReliability(false);
     }
   }, []);
 
   const refreshOpsPanels = useCallback(async (jwt: string) => {
     try {
-      const [stats, outbox, online, nLogs, gh, dlq] = await Promise.all([
+      const [stats, relStats, outbox, online, nLogs, gh, dlq] = await Promise.all([
         api.analytics(jwt),
+        api.reliabilityAnalytics(jwt),
         api.listOutbox(jwt),
         api.listOnline(jwt),
         api.listNotifications(jwt),
@@ -244,6 +292,7 @@ export default function App() {
         api.listDeadLetters(jwt),
       ]);
       setAnalytics(stats);
+      setReliabilityAnalytics(relStats);
       setOutboxEvents(outbox);
       setDeadLetters(dlq);
       setOnlineResponders(online);
@@ -461,25 +510,6 @@ export default function App() {
     }
   };
 
-  const handleCreatePolicy = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    setError(null);
-    try {
-      const created = await api.createPolicy(token, {
-        name: policyName,
-        ackTimeoutMinutes: ackTimeout,
-        resolveSlaMinutes: resolveSla,
-        escalateToUserId: escalateToUserId || null,
-        webhookUrl: policyWebhookUrl || null,
-      });
-      setPolicies((prev) => [created, ...prev]);
-      setPolicyWebhookUrl('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create policy');
-    }
-  };
-
   const handleAddDependency = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !depSourceId || !depTargetId) return;
@@ -513,23 +543,6 @@ export default function App() {
       setRbActionUrl('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create runbook');
-    }
-  };
-
-  const handleCreateChannel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    setError(null);
-    try {
-      const created = await api.createNotificationChannel(token, {
-        name: chName,
-        channelType: chType,
-        target: chTarget,
-        minSeverity: chSeverity,
-      });
-      setChannels((prev) => [created, ...prev]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create notification channel');
     }
   };
 
@@ -595,113 +608,102 @@ export default function App() {
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('');
 
+  const navGroups: Array<{
+    group: string;
+    items: Array<{ id: WorkspaceTab; label: string; badge?: number; icon: React.ReactNode }>;
+  }> = [
+    {
+      group: 'Operations & Response',
+      items: [
+        { id: 'overview', label: 'Main Dashboard', icon: <LayoutDashboard size={15} /> },
+        { id: 'alerts', label: 'Alerts', icon: <ShieldAlert size={15} /> },
+        { id: 'incidents', label: 'Incident List', badge: kpis.open + kpis.acked, icon: <Bell size={15} /> },
+        { id: 'incident-details', label: 'Incident Details', icon: <Activity size={15} /> },
+        { id: 'incident-room', label: 'Live Incident Room', icon: <MessageSquare size={15} /> },
+        { id: 'historical-incidents', label: 'Historical Incidents', icon: <History size={15} /> },
+      ],
+    },
+    {
+      group: 'Systems & Telemetry',
+      items: [
+        { id: 'applications', label: 'Applications', badge: applications.length, icon: <Layers size={15} /> },
+        { id: 'services', label: 'Services', badge: services.length, icon: <Server size={15} /> },
+        { id: 'telemetry', label: 'Metrics & Health', icon: <Activity size={15} /> },
+        { id: 'topology', label: 'Service Topology', icon: <GitBranch size={15} /> },
+      ],
+    },
+    {
+      group: 'Intelligence & Prevention',
+      items: [
+        { id: 'intelligence', label: 'Intelligence Centre', icon: <Brain size={15} /> },
+        { id: 'regression', label: 'Regression Scenarios', icon: <ShieldCheck size={15} /> },
+        { id: 'experiments', label: 'Experiment Execution', icon: <FlaskConical size={15} /> },
+        { id: 'runbooks', label: 'Remediation & Runbooks', icon: <Wrench size={15} /> },
+      ],
+    },
+    {
+      group: 'Release Governance',
+      items: [
+        { id: 'deployments', label: 'Deployment Risk', icon: <Rocket size={15} /> },
+        { id: 'integrations', label: 'GitHub Integrations', icon: <GitPullRequest size={15} /> },
+      ],
+    },
+    {
+      group: 'Analytics & Admin',
+      items: [
+        { id: 'analytics', label: 'Reliability Analytics', icon: <BarChart3 size={15} /> },
+        { id: 'org-settings', label: 'Organization Settings', icon: <Building2 size={15} /> },
+        { id: 'team', label: 'Teams & Users', badge: onlineResponders.length, icon: <Users size={15} /> },
+        { id: 'audit-logs', label: 'Audit Logs', icon: <FileClock size={15} /> },
+      ],
+    },
+  ];
+
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand-row" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('overview')}>
-          <span className="brand-dot" />
-          <span>LiveOps</span>
-          <span className="pill">{user.tenantName}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            type="button"
+            className="icon-circle-btn nav-toggle-btn"
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((v) => !v)}
+          >
+            {mobileNavOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
+          <div className="brand-row" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('overview')}>
+            <span className="brand-dot" />
+            <span>LiveOps</span>
+            <span className="pill">{user.tenantName}</span>
+          </div>
         </div>
 
-        <nav className="nav-pill-group">
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'overview' ? 'active' : ''}`}
-            onClick={() => setActiveTab('overview')}
-          >
-            Overview
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'alerts' ? 'active' : ''}`}
-            onClick={() => setActiveTab('alerts')}
-          >
-            Alerts
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'incidents' ? 'active' : ''}`}
-            onClick={() => setActiveTab('incidents')}
-          >
-            Incidents ({kpis.open + kpis.acked})
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'intelligence' ? 'active' : ''}`}
-            onClick={() => setActiveTab('intelligence')}
-          >
-            Intelligence
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'regression' ? 'active' : ''}`}
-            onClick={() => setActiveTab('regression')}
-          >
-            Regression
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'deployments' ? 'active' : ''}`}
-            onClick={() => setActiveTab('deployments')}
-          >
-            Deployments
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'applications' ? 'active' : ''}`}
-            onClick={() => setActiveTab('applications')}
-          >
-            Apps ({applications.length})
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'services' ? 'active' : ''}`}
-            onClick={() => {
-              setAppFilterForServices('ALL');
-              setActiveTab('services');
-            }}
-          >
-            Services ({services.length})
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'telemetry' ? 'active' : ''}`}
-            onClick={() => setActiveTab('telemetry')}
-          >
-            Telemetry
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'topology' ? 'active' : ''}`}
-            onClick={() => setActiveTab('topology')}
-          >
-            Topology
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'runbooks' ? 'active' : ''}`}
-            onClick={() => setActiveTab('runbooks')}
-          >
-            Runbooks
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'analytics' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('analytics');
-              if (token) void refreshOpsPanels(token);
-            }}
-          >
-            Metrics
-          </button>
-          <button
-            type="button"
-            className={`nav-pill-btn ${activeTab === 'team' ? 'active' : ''}`}
-            onClick={() => setActiveTab('team')}
-          >
-            Teams ({onlineResponders.length})
-          </button>
+        <nav className="nav-pill-group" aria-label="Quick navigation">
+          {(
+            [
+              ['overview', 'Dashboard'],
+              ['incidents', `Incidents (${kpis.open + kpis.acked})`],
+              ['intelligence', 'Intelligence'],
+              ['regression', 'Regression'],
+              ['deployments', 'Deployments'],
+              ['runbooks', 'Remediation'],
+              ['analytics', 'Analytics'],
+            ] as Array<[WorkspaceTab, string]>
+          ).map(([tabId, label]) => (
+            <button
+              key={tabId}
+              type="button"
+              className={`nav-pill-btn ${activeTab === tabId ? 'active' : ''}`}
+              aria-current={activeTab === tabId ? 'page' : undefined}
+              onClick={() => {
+                setActiveTab(tabId);
+                if (tabId === 'analytics' && token) void refreshOpsPanels(token);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
 
         <div className="topbar-right">
@@ -714,6 +716,7 @@ export default function App() {
             type="button"
             className="icon-circle-btn"
             title="Search incidents"
+            aria-label="Search incidents"
             onClick={() => {
               setSearchOpen((v) => !v);
               setActiveTab('incidents');
@@ -726,19 +729,28 @@ export default function App() {
             type="button"
             className="icon-circle-btn"
             title="Notifications & Runbooks"
+            aria-label="Notifications and Remediation"
             onClick={() => setActiveTab('runbooks')}
           >
             <Bell size={15} />
           </button>
 
-          <div className="avatar-circle" title={`${user.fullName} (${user.role})`}>
+          <button
+            type="button"
+            className="avatar-circle"
+            style={{ border: 'none', cursor: 'pointer' }}
+            title={`${user.fullName} (${user.role}) — Organization Settings`}
+            aria-label="Organization Settings"
+            onClick={() => setActiveTab('org-settings')}
+          >
             {userInitials}
-          </div>
+          </button>
 
           <button
             type="button"
             className="icon-circle-btn"
             title="Sign out"
+            aria-label="Sign out"
             onClick={handleLogout}
           >
             <LogOut size={15} />
@@ -746,7 +758,44 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main-content">
+      <div className="workspace-layout">
+        <aside
+          className={`side-nav ${mobileNavOpen ? 'mobile-open' : ''}`}
+          aria-label="Primary sections"
+        >
+          {navGroups.map((group) => (
+            <div key={group.group}>
+              <div className="side-nav-group-label">{group.group}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {group.items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`side-nav-btn ${activeTab === item.id ? 'active' : ''}`}
+                    aria-current={activeTab === item.id ? 'page' : undefined}
+                    onClick={() => {
+                      if (item.id === 'services') setAppFilterForServices('ALL');
+                      setActiveTab(item.id);
+                      if (item.id === 'analytics' && token) void refreshOpsPanels(token);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                    {typeof item.badge === 'number' && (
+                      <span className="pill" style={{ padding: '1px 7px', fontSize: '0.7rem' }}>
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </aside>
+
+        <main className="main-content" style={{ minWidth: 0 }}>
         {error && <div className="error-banner">{error}</div>}
 
         {searchOpen && (
@@ -776,6 +825,8 @@ export default function App() {
             incidents={incidents}
             services={services}
             analytics={analytics}
+            reliabilityAnalytics={reliabilityAnalytics}
+            loadingAnalytics={loadingReliability}
             members={members}
             outboxEvents={outboxEvents}
             runbooks={runbooks}
@@ -789,7 +840,7 @@ export default function App() {
                   severity: 'HIGH',
                 });
                 setSelectedIncidentId(created.id);
-                setActiveTab('incidents');
+                setActiveTab('incident-details');
                 void refreshOpsPanels(token);
               } catch (err) {
                 setError(err instanceof Error ? err.message : 'Failed to create incident');
@@ -804,12 +855,15 @@ export default function App() {
             services={services}
             onOpenIncident={(incId) => {
               setSelectedIncidentId(incId);
-              setActiveTab('incidents');
+              setActiveTab('incident-details');
             }}
           />
         )}
 
-        {activeTab === 'incidents' && token && (
+        {(activeTab === 'incidents' ||
+          activeTab === 'incident-details' ||
+          activeTab === 'incident-room') &&
+          token && (
           <IncidentsPanel
             token={token}
             incidents={incidents}
@@ -823,7 +877,16 @@ export default function App() {
             sharedNotes={sharedNotes}
             wsConnected={wsConnected}
             canMutate={canMutate}
+            viewMode={
+              activeTab === 'incident-details'
+                ? 'details'
+                : activeTab === 'incident-room'
+                ? 'room'
+                : 'split'
+            }
+            initialSearchQuery={searchQuery}
             onSelectIncident={(id) => setSelectedIncidentId(id)}
+            onOpenMode={(mode) => setActiveTab(mode)}
             onSendStompChat={(incId, msg, clientMessageId) =>
               socketRef.current?.publish(`/app/incidents/${incId}/chat`, {
                 message: msg,
@@ -868,6 +931,29 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'historical-incidents' && token && (
+          <HistoricalIncidentsPanel
+            incidents={incidents}
+            services={services}
+            canMutate={canMutate}
+            onOpenDetails={(incId) => {
+              setSelectedIncidentId(incId);
+              setActiveTab('incident-details');
+            }}
+            onOpenIntelligence={(incId) => {
+              setSelectedIncidentId(incId);
+              setActiveTab('intelligence');
+            }}
+            onGenerateRegressionScenario={async (incId) => {
+              const scenario = await api.generateScenarioFromIncident(token, incId, {
+                targetEnvironment: 'STAGING',
+              });
+              setSelectedScenarioId(scenario.id);
+              setActiveTab('regression');
+            }}
+          />
+        )}
+
         {activeTab === 'intelligence' && token && (
           <IntelligencePanel
             token={token}
@@ -881,23 +967,25 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'regression' && token && (
+        {(activeTab === 'regression' || activeTab === 'experiments') && token && (
           <RegressionPanel
             token={token}
             services={services}
             incidents={incidents}
             canMutate={canMutate}
+            initialFocus={activeTab === 'experiments' ? 'executions' : 'scenarios'}
             preselectedScenarioId={selectedScenarioId}
             onScenarioConsumed={() => setSelectedScenarioId(null)}
           />
         )}
 
-        {activeTab === 'deployments' && token && (
+        {(activeTab === 'deployments' || activeTab === 'integrations') && token && (
           <DeploymentsPanel
             token={token}
             services={services}
             canMutate={canMutate}
             canAdmin={canAdmin}
+            initialSubView={activeTab === 'integrations' ? 'pr-github' : 'risk'}
           />
         )}
 
@@ -950,171 +1038,85 @@ export default function App() {
         )}
 
         {activeTab === 'topology' && (
-          <section className="workspace-grid">
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <Shield size={17} /> Escalation & SLA Policies
-                </h2>
-              </div>
-
-              {canAdmin && (
-                <form className="inline-form" onSubmit={handleCreatePolicy}>
-                  <input
-                    className="input"
-                    placeholder="Policy name"
-                    required
-                    value={policyName}
-                    onChange={(e) => setPolicyName(e.target.value)}
-                  />
-                  <input
-                    className="input"
-                    type="number"
-                    min={1}
-                    max={1440}
-                    value={ackTimeout}
-                    onChange={(e) => setAckTimeout(Number(e.target.value))}
-                    title="ACK timeout (minutes)"
-                  />
-                  <input
-                    className="input"
-                    type="number"
-                    min={1}
-                    max={10080}
-                    value={resolveSla}
-                    onChange={(e) => setResolveSla(Number(e.target.value))}
-                    title="Resolve SLA (minutes)"
-                  />
-                  <select
-                    className="select"
-                    value={escalateToUserId}
-                    onChange={(e) => setEscalateToUserId(e.target.value)}
-                  >
-                    <option value="">Escalate to (optional)</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input"
-                    placeholder="Webhook URL (optional)"
-                    value={policyWebhookUrl}
-                    onChange={(e) => setPolicyWebhookUrl(e.target.value)}
-                  />
-                  <button className="btn btn-sm" type="submit">
-                    <Plus size={14} /> Add Policy
-                  </button>
-                </form>
-              )}
-
-              <div className="list">
-                {policies.length === 0 ? (
-                  <div className="muted">
-                    No custom policies yet. Default severity SLAs are active automatically.
-                  </div>
-                ) : (
-                  policies.map((p) => (
-                    <div key={p.id} className="event-row row-between">
-                      <div>
-                        <strong>{p.name}</strong>{' '}
-                        <span className={`badge ${p.enabled ? 'health-HEALTHY' : 'health-UNKNOWN'}`}>
-                          {p.enabled ? 'ENABLED' : 'PAUSED'}
-                        </span>
-                        <div className="muted">
-                          ACK timeout: {p.ackTimeoutMinutes}m · Resolve SLA: {p.resolveSlaMinutes}m
-                          {p.escalateToName ? ` · Target: ${p.escalateToName}` : ''}
-                        </div>
-                      </div>
-                      {canAdmin && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={async () => {
-                            if (!token) return;
-                            const updated = await api.togglePolicy(token, p.id, !p.enabled);
-                            setPolicies((prev) =>
-                              prev.map((item) => (item.id === updated.id ? updated : item))
-                            );
-                          }}
-                        >
-                          {p.enabled ? 'Disable' : 'Enable'}
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">
+                <GitBranch size={17} /> Service Dependency Topology &amp; Blast Radius
+              </h2>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setActiveTab('org-settings')}
+              >
+                SLA &amp; Escalation Policies
+              </button>
             </div>
 
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <GitBranch size={17} /> Service Dependency Graph & Blast Radius
-                </h2>
+            <DependencyGraph
+              services={services}
+              dependencies={dependencies}
+              blastRadius={blastRadius}
+              onSelectService={async (svcId) => {
+                if (!token) return;
+                const res = await api.blastRadius(token, svcId);
+                setBlastRadius(res);
+              }}
+            />
+
+            {blastRadius && (
+              <div className="event-row" style={{ marginTop: 10 }}>
+                <strong>Blast radius for {blastRadius.rootServiceName}:</strong>{' '}
+                {blastRadius.impactedServices.length === 0 ? (
+                  <span className="muted">No downstream dependents affected.</span>
+                ) : (
+                  <span>
+                    {blastRadius.impactedServices.map((s) => s.serviceName).join(', ')} impacted
+                  </span>
+                )}
               </div>
+            )}
 
-              <DependencyGraph
-                services={services}
-                dependencies={dependencies}
-                blastRadius={blastRadius}
-                onSelectService={async (svcId) => {
-                  if (!token) return;
-                  const res = await api.blastRadius(token, svcId);
-                  setBlastRadius(res);
-                }}
-              />
+            {canMutate && services.length >= 2 && (
+              <form className="inline-form" style={{ marginTop: 12 }} onSubmit={handleAddDependency}>
+                <select
+                  className="select"
+                  required
+                  value={depSourceId}
+                  onChange={(e) => setDepSourceId(e.target.value)}
+                >
+                  <option value="">Service...</option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="select"
+                  required
+                  value={depTargetId}
+                  onChange={(e) => setDepTargetId(e.target.value)}
+                >
+                  <option value="">Depends on...</option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn btn-sm" type="submit">
+                  <Plus size={14} /> Link Dependency
+                </button>
+              </form>
+            )}
 
-              {blastRadius && (
-                <div className="event-row" style={{ marginTop: 10 }}>
-                  <strong>Blast radius for {blastRadius.rootServiceName}:</strong>{' '}
-                  {blastRadius.impactedServices.length === 0 ? (
-                    <span className="muted">No downstream dependents affected.</span>
-                  ) : (
-                    <span>
-                      {blastRadius.impactedServices.map((s) => s.serviceName).join(', ')} impacted
-                    </span>
-                  )}
+            <div className="list" style={{ marginTop: 10 }}>
+              {dependencies.length === 0 ? (
+                <div className="empty-box">
+                  No service dependencies linked yet. Link upstream and downstream services above to compute blast radius automatically.
                 </div>
-              )}
-
-              {canMutate && services.length >= 2 && (
-                <form className="inline-form" style={{ marginTop: 12 }} onSubmit={handleAddDependency}>
-                  <select
-                    className="select"
-                    required
-                    value={depSourceId}
-                    onChange={(e) => setDepSourceId(e.target.value)}
-                  >
-                    <option value="">Service...</option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="select"
-                    required
-                    value={depTargetId}
-                    onChange={(e) => setDepTargetId(e.target.value)}
-                  >
-                    <option value="">Depends on...</option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="btn btn-sm" type="submit">
-                    <Plus size={14} /> Link Dependency
-                  </button>
-                </form>
-              )}
-
-              <div className="list" style={{ marginTop: 10 }}>
-                {dependencies.map((d) => (
+              ) : (
+                dependencies.map((d) => (
                   <div key={d.id} className="event-row row-between">
                     <span>
                       <strong>{d.sourceServiceName}</strong>{' '}
@@ -1125,6 +1127,7 @@ export default function App() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        aria-label={`Remove dependency ${d.sourceServiceName} to ${d.dependsOnServiceName}`}
                         onClick={async () => {
                           if (!token) return;
                           await api.deleteDependency(token, d.id);
@@ -1135,8 +1138,8 @@ export default function App() {
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
+                ))
+              )}
             </div>
           </section>
         )}
@@ -1153,11 +1156,10 @@ export default function App() {
               preselectedIncidentId={remediationIncidentId}
               onIncidentConsumed={() => setRemediationIncidentId(null)}
             />
-            <section className="workspace-grid">
-            <div className="card">
+            <section className="card">
               <div className="card-header">
                 <h2 className="card-title">
-                  <BookOpen size={17} /> Automated Runbooks & Checklists
+                  <BookOpen size={17} /> Automated Runbooks &amp; Checklists
                 </h2>
               </div>
 
@@ -1240,236 +1242,60 @@ export default function App() {
                   ))
                 )}
               </div>
-            </div>
-
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <Bell size={17} /> Smart Notification Channels & Delivery Log
-                </h2>
-              </div>
-
-              {canAdmin && (
-                <form className="inline-form" onSubmit={handleCreateChannel}>
-                  <input
-                    className="input"
-                    placeholder="Channel name"
-                    required
-                    value={chName}
-                    onChange={(e) => setChName(e.target.value)}
-                  />
-                  <select
-                    className="select"
-                    value={chType}
-                    onChange={(e) =>
-                      setChType(e.target.value as 'SLACK' | 'WEBHOOK' | 'EMAIL')
-                    }
-                  >
-                    <option value="EMAIL">EMAIL</option>
-                    <option value="SLACK">SLACK</option>
-                    <option value="WEBHOOK">WEBHOOK</option>
-                  </select>
-                  <input
-                    className="input"
-                    placeholder="Email address or webhook URL"
-                    required
-                    value={chTarget}
-                    onChange={(e) => setChTarget(e.target.value)}
-                  />
-                  <select
-                    className="select"
-                    value={chSeverity}
-                    onChange={(e) => setChSeverity(e.target.value as IncidentSeverity)}
-                  >
-                    <option value="CRITICAL">CRITICAL only</option>
-                    <option value="HIGH">HIGH+</option>
-                    <option value="MEDIUM">MEDIUM+</option>
-                    <option value="LOW">ALL (LOW+)</option>
-                  </select>
-                  <button className="btn btn-sm" type="submit">
-                    <Plus size={14} /> Add Channel
-                  </button>
-                </form>
-              )}
-
-              <div className="list" style={{ marginBottom: 14 }}>
-                {channels.map((ch) => (
-                  <div key={ch.id} className="event-row row-between">
-                    <div>
-                      <strong>{ch.name}</strong>{' '}
-                      <span className="pill">{ch.channelType}</span>{' '}
-                      <span className={`badge sev-${ch.minSeverity}`}>{ch.minSeverity}+</span>
-                      <div className="muted mono">{ch.target}</div>
-                    </div>
-                    {canAdmin && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={async () => {
-                          if (!token) return;
-                          const updated = await api.toggleNotificationChannel(
-                            token,
-                            ch.id,
-                            !ch.enabled
-                          );
-                          setChannels((prev) =>
-                            prev.map((item) => (item.id === updated.id ? updated : item))
-                          );
-                        }}
-                      >
-                        {ch.enabled ? 'Disable' : 'Enable'}
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <h3 style={{ fontSize: '0.88rem', marginBottom: 8 }}>Recent Notifications</h3>
-              <div className="list">
-                {notificationLogs.length === 0 ? (
-                  <div className="muted">No notifications dispatched yet.</div>
-                ) : (
-                  notificationLogs.slice(0, 8).map((n) => (
-                    <div key={n.id} className="event-row row-between">
-                      <span>
-                        <span className={`badge ${n.status === 'SENT' ? 'health-HEALTHY' : 'health-DOWN'}`}>
-                          {n.status}
-                        </span>{' '}
-                        <strong>{n.channel}</strong> · <span className="muted">{n.detail}</span>
-                      </span>
-                      <span className="muted">{formatTime(n.createdAt)}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </section>
+            </section>
           </>
         )}
 
-        {activeTab === 'analytics' && (
-          <section className="list">
-            {analytics && (
-              <div className="kpi-grid">
-                <div className="kpi-card">
-                  <div className="kpi-label">MTTA (Mean Time to Ack)</div>
-                  <div className="kpi-value">
-                    {formatDurationSeconds(analytics.meanTimeToAckSeconds)}
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">MTTR (Mean Time to Resolve)</div>
-                  <div className="kpi-value">
-                    {formatDurationSeconds(analytics.meanTimeToResolveSeconds)}
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Health Check Uptime</div>
-                  <div className="kpi-value" style={{ color: '#22c55e' }}>
-                    {analytics.healthCheckUptimePercent}%
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Duplicate Alerts Collapsed</div>
-                  <div className="kpi-value" style={{ color: '#4f5dff' }}>
-                    {analytics.deduplicatedAlertsSaved}
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Outbox Published / Pending</div>
-                  <div className="kpi-value">
-                    {analytics.outboxPublishedCount} / {analytics.outboxPendingCount}
-                  </div>
-                </div>
-              </div>
-            )}
+        {activeTab === 'analytics' && token && (
+          <AnalyticsPanel
+            token={token}
+            user={user}
+            applications={applications}
+            services={services}
+            outboxEvents={outboxEvents}
+            deadLetters={deadLetters}
+            canAdmin={canAdmin}
+            onReplayDeadLetter={async (dlqId) => {
+              const updated = await api.replayDeadLetter(token, dlqId);
+              setDeadLetters((prev) =>
+                prev.map((item) => (item.id === updated.id ? updated : item))
+              );
+              void refreshOpsPanels(token);
+            }}
+            onRefreshOps={() => void refreshOpsPanels(token)}
+            onOpenIncident={(incId) => {
+              setSelectedIncidentId(incId);
+              setActiveTab('incident-details');
+            }}
+          />
+        )}
 
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <BarChart3 size={17} /> Transactional Outbox Delivery Log (Kafka / Event Bus)
-                </h2>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => token && refreshOpsPanels(token)}
-                >
-                  <RefreshCw size={13} /> Refresh
-                </button>
-              </div>
-              <div className="list">
-                {outboxEvents.length === 0 ? (
-                  <div className="muted">No outbox events recorded yet.</div>
-                ) : (
-                  outboxEvents.map((ev) => (
-                    <div key={ev.id} className="event-row row-between">
-                      <div>
-                        <span
-                          className={`badge ${
-                            ev.status === 'PUBLISHED'
-                              ? 'health-HEALTHY'
-                              : ev.status === 'PENDING'
-                              ? 'health-DEGRADED'
-                              : 'health-DOWN'
-                          }`}
-                        >
-                          {ev.status}
-                        </span>{' '}
-                        <strong>{ev.eventType}</strong>{' '}
-                        <span className="muted mono">topic={ev.topic}</span>
-                      </div>
-                      <span className="muted mono">
-                        retries={ev.retryCount} · {formatTime(ev.publishedAt ?? ev.createdAt)}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+        {activeTab === 'org-settings' && token && (
+          <OrgSettingsPanel
+            token={token}
+            user={user}
+            members={members}
+            policies={policies}
+            channels={channels}
+            notificationLogs={notificationLogs}
+            canAdmin={canAdmin}
+            onOrganizationUpdated={(newName) =>
+              setUser((prev) => (prev ? { ...prev, tenantName: newName } : prev))
+            }
+            onPolicyCreated={(p) => setPolicies((prev) => [p, ...prev])}
+            onPolicyUpdated={(updated) =>
+              setPolicies((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+            }
+            onChannelCreated={(ch) => setChannels((prev) => [ch, ...prev])}
+            onChannelUpdated={(updated) =>
+              setChannels((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+            }
+            onOpenOnboarding={() => setShowOnboarding(true)}
+          />
+        )}
 
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <RotateCcw size={17} /> Dead-Letter Event Queue ({deadLetters.length})
-                </h2>
-              </div>
-              <div className="list">
-                {deadLetters.length === 0 ? (
-                  <div className="muted">No dead-lettered events. All outbox relays succeeded or remain healthy.</div>
-                ) : (
-                  deadLetters.map((d) => (
-                    <div key={d.id} className="event-row row-between">
-                      <div>
-                        <span className={`badge ${d.replayedAt ? 'health-HEALTHY' : 'health-DOWN'}`}>
-                          {d.replayedAt ? 'REPLAYED' : 'DEAD_LETTER'}
-                        </span>{' '}
-                        <strong>{d.eventType}</strong>{' '}
-                        <span className="muted mono">
-                          topic={d.topic} · retries={d.retryCount}
-                        </span>
-                        {d.failureReason && <div className="muted">{d.failureReason}</div>}
-                      </div>
-                      {canAdmin && !d.replayedAt && token && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={async () => {
-                            const updated = await api.replayDeadLetter(token, d.id);
-                            setDeadLetters((prev) =>
-                              prev.map((item) => (item.id === updated.id ? updated : item))
-                            );
-                            void refreshOpsPanels(token);
-                          }}
-                        >
-                          <RotateCcw size={13} /> Replay
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </section>
+        {activeTab === 'audit-logs' && token && (
+          <AuditLogsPanel token={token} userRole={user.role} />
         )}
 
         {activeTab === 'team' && (
@@ -1666,10 +1492,65 @@ export default function App() {
                   ))
                 )}
               </div>
+
+              {canAdmin && teams.length > 0 && members.length > 0 && (
+                <form
+                  className="inline-form"
+                  style={{ marginTop: 12, marginBottom: 0 }}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!token || !assignTeamId || !assignUserId) return;
+                    setError(null);
+                    try {
+                      await api.addTeamMember(token, assignTeamId, {
+                        userId: assignUserId,
+                        role: 'MEMBER',
+                      });
+                      const updatedTeams = await api.listTeams(token);
+                      setTeams(updatedTeams);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to assign user to team');
+                    }
+                  }}
+                >
+                  <select
+                    className="select"
+                    required
+                    aria-label="Select team for member assignment"
+                    value={assignTeamId}
+                    onChange={(e) => setAssignTeamId(e.target.value)}
+                  >
+                    <option value="">Select team...</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    required
+                    aria-label="Select member to assign"
+                    value={assignUserId}
+                    onChange={(e) => setAssignUserId(e.target.value)}
+                  >
+                    <option value="">Select user...</option>
+                    {members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn btn-sm" type="submit">
+                    Assign to Team
+                  </button>
+                </form>
+              )}
             </div>
           </section>
         )}
       </main>
+      </div>
     </div>
   );
 }

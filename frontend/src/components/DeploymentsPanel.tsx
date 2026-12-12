@@ -30,6 +30,7 @@ interface DeploymentsPanelProps {
   services: ServiceView[];
   canMutate: boolean;
   canAdmin: boolean;
+  initialSubView?: DeploymentSubView;
 }
 
 type DeploymentSubView = 'risk' | 'pr-github' | 'experiments' | 'policies';
@@ -60,8 +61,13 @@ export const DeploymentsPanel: React.FC<DeploymentsPanelProps> = ({
   services,
   canMutate,
   canAdmin,
+  initialSubView = 'risk',
 }) => {
-  const [subView, setSubView] = useState<DeploymentSubView>('risk');
+  const [subView, setSubView] = useState<DeploymentSubView>(initialSubView);
+
+  useEffect(() => {
+    setSubView(initialSubView);
+  }, [initialSubView]);
   const [summary, setSummary] = useState<DeploymentSummaryView | null>(null);
   const [assessments, setAssessments] = useState<DeploymentAssessmentView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);

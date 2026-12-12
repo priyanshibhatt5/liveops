@@ -15,6 +15,9 @@ public interface AnomalyDetectionRepository extends JpaRepository<AnomalyDetecti
     List<AnomalyDetection> findByTenantIdAndServiceIdOrderByDetectedAtDesc(
             UUID tenantId, UUID serviceId, Pageable pageable);
 
+    List<AnomalyDetection> findByTenantIdAndDetectedAtBetweenOrderByDetectedAtDesc(
+            UUID tenantId, Instant from, Instant to);
+
     @Modifying
     @Query("DELETE FROM AnomalyDetection a WHERE a.detectedAt < :cutoff")
     int deleteOlderThan(@Param("cutoff") Instant cutoff);

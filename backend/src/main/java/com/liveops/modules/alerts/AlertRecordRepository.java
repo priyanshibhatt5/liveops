@@ -25,6 +25,9 @@ public interface AlertRecordRepository extends JpaRepository<AlertRecord, UUID> 
 
     List<AlertRecord> findByTenantIdOrderByReceivedAtDesc(UUID tenantId, Pageable pageable);
 
+    List<AlertRecord> findByTenantIdAndReceivedAtBetweenOrderByReceivedAtDesc(
+            UUID tenantId, Instant from, Instant to);
+
     @Query("""
             SELECT a FROM AlertRecord a
             WHERE a.tenantId = :tenantId

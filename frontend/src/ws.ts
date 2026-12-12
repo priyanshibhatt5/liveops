@@ -77,7 +77,13 @@ export function createLiveOpsStompClient(
 
   function applyRoomSubscription(nextIncidentId: string | null) {
     if (roomSub) {
-      roomSub.unsubscribe();
+      if (client.connected) {
+        try {
+          roomSub.unsubscribe();
+        } catch {
+          // ignore if socket closed mid-teardown
+        }
+      }
       roomSub = null;
     }
     if (!nextIncidentId || !client.connected) {
@@ -94,10 +100,14 @@ export function createLiveOpsStompClient(
         }
       }
     );
-    client.publish({
-      destination: `/app/incidents/${nextIncidentId}/join`,
-      body: '{}',
-    });
+    try {
+      client.publish({
+        destination: `/app/incidents/${nextIncidentId}/join`,
+        body: '{}',
+      });
+    } catch {
+      // ignore if socket closed before publish
+    }
   }
 
   client.activate();
@@ -114,15 +124,25 @@ export function createLiveOpsStompClient(
       if (!client.connected) {
         return false;
       }
-      client.publish({
-        destination,
-        body: JSON.stringify(body),
-      });
-      return true;
+      try {
+        client.publish({
+          destination,
+          body: JSON.stringify(body),
+        });
+        return true;
+      } catch {
+        return false;
+      }
     },
     deactivate: async () => {
       if (roomSub) {
-        roomSub.unsubscribe();
+        if (client.connected) {
+          try {
+            roomSub.unsubscribe();
+          } catch {
+            // ignore closing socket
+          }
+        }
         roomSub = null;
       }
       await client.deactivate();
