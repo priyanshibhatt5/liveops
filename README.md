@@ -236,6 +236,10 @@ All suites below have been executed directly in this repository:
 
 ## Documentation Index
 
+- [**DEVELOPER_HANDOVER.md**](docs/DEVELOPER_HANDOVER.md) — Full developer onboarding, module-by-module Java deep dive, DB `V1`–`V13` ER reference & 7 core E2E code workflows
+- [**ARCHITECTURE_DEEP_DIVE.md**](docs/ARCHITECTURE_DEEP_DIVE.md) — Runtime topologies, AI/ML design, synthetic benchmark caveats & technology trade-off comparison matrix
+- [**DEMO_RUNBOOK.md**](docs/DEMO_RUNBOOK.md) — Resource-conscious Windows (~4 GB RAM) live demonstration procedure, fault walkthrough, shutdown & troubleshooting
+- [**INTERVIEW_PREPARATION.md**](docs/INTERVIEW_PREPARATION.md) — 80 technical & project-defense questions grounded directly in LiveOps classes and SQL schemas
 - [**ARCHITECTURE.md**](docs/ARCHITECTURE.md) — System design, modular monolith boundaries, sync vs async workflows
 - [**DATABASE_DESIGN.md**](docs/DATABASE_DESIGN.md) — Schema & Flyway migration reference (`V1`–`V13`)
 - [**API_DOCUMENTATION.md**](docs/API_DOCUMENTATION.md) — Versioned REST & ML endpoints and auth contracts
