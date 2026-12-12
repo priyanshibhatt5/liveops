@@ -25,7 +25,7 @@ erDiagram
 
 ---
 
-## 2. Implemented Tables (`V1`–`V10`)
+## 2. Implemented Tables (`V1`–`V13`)
 
 | Migration | Table | Primary Key | Foreign Keys | Key Indexes & Unique Constraints |
 |---|---|---|---|---|

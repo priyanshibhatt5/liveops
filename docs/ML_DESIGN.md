@@ -45,6 +45,7 @@ The Python FastAPI ML service provides measurable, versioned intelligence capabi
 ## 4. Java Integration, Circuit Breaker & Fallbacks (`MlClientService`)
 * **Authentication & Tenant Isolation:** Java enforces JWT/RBAC (`IncidentIntelligenceController`), loads only tenant-scoped entities from PostgreSQL/H2, and forwards requests over HTTP/1.1 (`HttpClient.Version.HTTP_1_1` to avoid Uvicorn `h2c` upgrade rejections) with `X-LiveOps-ML-Secret` and `X-Correlation-Id`.
 * **Timeouts & Circuit Breaker:** Connect timeout `1000ms`, read timeout `6000ms` (allowing lazy scikit-learn artifact load on 4 GB hardware), 1 retry, and an atomic circuit breaker (opens after `3` consecutive failures for `30s`).
+* **Measured Latency & Packaging:** Packaged in `ml-service/Dockerfile` (Python 3.12-slim, Uvicorn single worker, `/health` probe); direct `POST /ml/v1/anomaly/detect` inference measured at `p50 197.14ms` (`avg 228.06ms`, `p95 456.04ms` over 15 calls locally).
 * **Graceful Fallbacks:** When `liveops.ml.enabled=false`, ML returns `insufficientData`, or the circuit breaker opens, `BaselineAnomalyService` uses deterministic `BASELINE_ZSCORE_FALLBACK` (`>= 10` samples), and `MlClientService` falls back cleanly to `java-fallback-v1` (SHA-256 normalized signature, lexical Jaccard matching, topological heuristic scoring, deterministic risk score).
 
 ---

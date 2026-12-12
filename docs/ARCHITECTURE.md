@@ -56,7 +56,7 @@ Existing classes in `com.liveops.{config,security,domain,repository,service,web}
 | Module | Responsibility |
 |---|---|
 | `identity` | Registration, login, JWT issuance/validation, refresh/API-key principal resolution |
-| `organizations` | Tenants, teams, memberships, RBAC roles (`ADMIN`, `RESPONDER`, `VIEWER`) |
+| `organizations` | Tenants, teams, memberships, RBAC roles (`ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER`, `VIEWER`) |
 | `applications` | Logical applications grouping services + ingestion API key issuance & rotation |
 | `services` | Monitored services, HTTP health probes (Java 21 virtual threads), service dependency DAG |
 | `telemetry` | Metric sample ingestion (`latency`, `error_rate`, `rps`, `db_pool_pct`, `queue_depth`), structured logs |
@@ -89,8 +89,8 @@ Existing classes in `com.liveops.{config,security,domain,repository,service,web}
 
 ## 5. Frontend Architecture (`frontend/`)
 
-* **Target Stack:** React 18, TypeScript, Vite, Tailwind CSS + CSS design tokens (`1.PNG` dark obsidian `#121216`, charcoal `#1f2026`, pink `#ec2770`, blue `#1b73f3`), React Router, TanStack Query, Recharts, STOMP WebSocket client with auto-reconnect.
-* **Layout Strategy:** Preserve the `1.PNG` floating pill topbar and bento overview on `/dashboard`, while adapting sub-pages (`/incidents`, `/incidents/:id`, `/applications`, `/services`, `/topology`, `/telemetry`, `/intelligence`, `/scenarios`, `/experiments`, `/deployments`, `/runbooks`, `/analytics`, `/integrations`, `/settings`, `/audit`) to task-optimized tables, split-pane rooms, and charts with consistent loading, empty, and error states.
+* **Implemented Stack:** React 18, TypeScript, Vite, CSS design tokens (`1.PNG` obsidian `#121216`, charcoal `#1f2026`, pink `#ec2770`, blue `#1b73f3`), `#/...` hash-synchronized workspace routing across all **22 views**, grouped responsive navigation sidebar, interactive SVG telemetry & reliability charts backed by real APIs, and STOMP `@stomp/stompjs` WebSocket client with auto-reconnect delta sync.
+* **Layout Strategy:** Retains the `1.PNG` floating pill topbar and bento overview on `#/overview` (plotted with real backend analytics & explicit empty states), while adapting operational views (Alerts, Incident Queue/Details/Live Room, Historical Archive, Intelligence, Regression Scenarios & Experiment Execution, Deployment Risk & GitHub Integrations, Safe Remediation & Runbooks, Filtered Reliability Analytics, Organization Settings, Teams & Users, and Paginated Audit Logs) cleanly with responsive breakpoints.
 
 ---
 

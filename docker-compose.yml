@@ -44,6 +44,35 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
 
+  ml-service:
+    build:
+      context: ./ml-service
+    container_name: liveops-ml-service
+    environment:
+      ML_SHARED_SECRET: ${LIVEOPS_ML_SHARED_SECRET:-dev-ml-shared-secret}
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  shopflow:
+    build:
+      context: ./shopflow
+    container_name: liveops-shopflow
+    environment:
+      SHOPFLOW_ALLOW_FAULT_INJECTION: ${SHOPFLOW_ALLOW_FAULT_INJECTION:-true}
+    ports:
+      - "8095:8095"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    profiles: ["demo", "observability"]
+
   backend:
     build:
       context: ./backend
@@ -55,18 +84,31 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+      ml-service:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: postgres
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/liveops
       SPRING_DATASOURCE_USERNAME: liveops
-      SPRING_DATASOURCE_PASSWORD: liveops_dev_password
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-liveops_dev_password}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       LIVEOPS_KAFKA_ENABLED: "true"
       LIVEOPS_REDIS_ENABLED: "true"
-      LIVEOPS_JWT_SECRET: change-this-dev-secret-key-at-least-32-characters-long
+      LIVEOPS_ML_ENABLED: ${LIVEOPS_ML_ENABLED:-true}
+      LIVEOPS_ML_URL: http://ml-service:8090
+      LIVEOPS_ML_SHARED_SECRET: ${LIVEOPS_ML_SHARED_SECRET:-dev-ml-shared-secret}
+      LIVEOPS_JWT_SECRET: ${LIVEOPS_JWT_SECRET:-change-this-dev-secret-key-at-least-32-characters-long}
+      LIVEOPS_CORS_ALLOWED_ORIGINS: ${LIVEOPS_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      LIVEOPS_GITHUB_CLIENT_ID: ${LIVEOPS_GITHUB_CLIENT_ID:-}
+      LIVEOPS_GITHUB_CLIENT_SECRET: ${LIVEOPS_GITHUB_CLIENT_SECRET:-}
     ports:
       - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   frontend:
     build:

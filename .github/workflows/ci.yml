@@ -37,6 +37,29 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install & Build
+      - name: Install, Test & Build
         working-directory: frontend
-        run: npm ci && npm run build
+        run: npm ci && npm test && npm run build
+
+  python-services:
+    name: ML Service & ShopFlow Tests (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test ml-service
+        working-directory: ml-service
+        run: |
+          pip install -r requirements.txt
+          python -m unittest discover -s tests -v
+
+      - name: Test shopflow
+        working-directory: shopflow
+        run: |
+          pip install -r requirements.txt
+          python -m unittest discover -s tests -v

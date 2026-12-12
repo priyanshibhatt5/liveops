@@ -203,8 +203,9 @@ LiveOps runs smoothly on resource-constrained machines using H2 (PostgreSQL comp
    ```
 
 ### Option B: Full Containerized Stack (Docker / PostgreSQL / Redis / Kafka)
+Copy `.env.example` to `.env` (override `LIVEOPS_JWT_SECRET`, `LIVEOPS_ML_SHARED_SECRET`, `POSTGRES_PASSWORD`, etc. before non-local use), then run:
 ```bash
-docker compose --profile observability up --build
+docker compose --profile demo --profile observability up --build
 ```
 - **API Docs (Swagger UI):** `http://localhost:8080/swagger-ui.html`
 - **Actuator Health & Prometheus:** `http://localhost:8080/actuator/health`, `http://localhost:8080/actuator/prometheus`
@@ -217,10 +218,11 @@ All suites below have been executed directly in this repository:
 
 | Component | Command | Observed Result |
 | --- | --- | --- |
-| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 27, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `06:04 min`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
-| **Frontend (`frontend/`)** | `npm test && npm run build` | `3/3` UI/API contract tests passed (`1.41s`), `tsc -b && vite build` passed (`✓ built in 22.39s`), plus live browser E2E walkthrough across all 22 routes on `:5173`. |
-| **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 11 tests in 1.908s - OK` (episode-split evaluation, protected training auth, similarity clustering, rule-based recurrence, hybrid release risk). |
-| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 4 tests in 0.704s - OK` (component health, Prometheus metrics, controlled fault injection, allowlisted remediation & reset). |
+| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 27, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:57 min`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
+| **Frontend (`frontend/`)** | `npm test && npm run build` | `3/3` UI/API contract tests passed (`1.38s`), `tsc -b && vite build` passed (`✓ built in 8.53s`), plus live browser E2E walkthrough across all 22 routes on `:5173`. |
+| **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 11 tests in 5.540s - OK` (episode-split evaluation, protected training auth, similarity clustering, rule-based recurrence, hybrid release risk). |
+| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 4 tests in 1.564s - OK` (component health, Prometheus metrics, controlled fault injection, allowlisted remediation & reset). |
+| **Full 23-Step E2E** | Cross-stack (`:18080` / `:18090` / `:18095`) | `23/23` closed-loop steps passed (org/ShopFlow registration, `payment_timeout` injection, ML `IsolationForest`, idempotent Alertmanager auto-incident, 2-session STOMP collaboration, approval-gated remediation & health recovery, regression scenario verification, signed GitHub PR release risk `WARNING`). See [TESTING.md](docs/TESTING.md). |
 
 ---
 
@@ -232,6 +234,7 @@ All suites below have been executed directly in this repository:
 - [**WEBSOCKET_PROTOCOL.md**](docs/WEBSOCKET_PROTOCOL.md) — STOMP topics, room presence, and reconnect delta catch-up
 - [**ML_DESIGN.md**](docs/ML_DESIGN.md) — Feature schemas, leakage prevention, evaluation reports & sample requests
 - [**SECURITY.md**](docs/SECURITY.md) — Tenant isolation, encryption, RBAC, rate limiting, and non-prod guards
+- [**TESTING.md**](docs/TESTING.md) — Automated tests, 23-step closed-loop E2E verification, security probes & measured performance benchmarks
 - [**INTEGRATION_GUIDE.md**](docs/INTEGRATION_GUIDE.md) — Connecting services via OpenTelemetry, Prometheus & ShopFlow
 - [**DECISIONS.md**](docs/DECISIONS.md) — Key architectural trade-offs and design rationales
 - [**IMPLEMENTATION_STATUS.md**](docs/IMPLEMENTATION_STATUS.md) — Detailed feature tracking and latest verified test logs

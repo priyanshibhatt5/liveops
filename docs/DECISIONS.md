@@ -21,4 +21,12 @@
 * **Rationale:** Ensures repeatable, auditable, and safe CI/CD release gates.
 
 ## ADR-006: Preserving `1.PNG` Dark Bento Visual Language
-* **Decision:** Retain the dark obsidian (`#121216`) + charcoal (`#1f2026`) + pink (`#ec2770`) + blue (`#1b73f3`) bento dashboard style on `/dashboard` while using task-adapted layouts (tables, split incident rooms, charts) on operational sub-routes.
+* **Decision:** Retain the dark obsidian (`#121216`) + charcoal (`#1f2026`) + pink (`#ec2770`) + blue (`#1b73f3`) bento dashboard style on `#/overview` while using task-adapted layouts (tables, split incident rooms, filtered analytics charts, paginated audit trails) on operational sub-routes.
+
+## ADR-007: Hash-Synchronized 22-View Shell & Dependency-Light SVG Charts
+* **Decision:** Synchronize the grouped 22-page workspace navigation via `#/...` URL hash routing and build interactive SVG charts cleanly inside React/TypeScript without heavy third-party charting/router packages.
+* **Rationale:** Keeps the production JS bundle compact (`442 kB` gzipped `113.6 kB`) and deterministic in offline builds while preserving browser navigation history and direct API-backed visualization across every chart.
+
+## ADR-008: Dedicated Python Dockerfiles & Matrix CI Pipeline
+* **Decision:** Provide dedicated slim Python 3.12 Dockerfiles for `ml-service/` and `shopflow/`, healthchecks and shared-secret wiring in `docker-compose.yml`, `.env.example`, and CI jobs testing Java, React/TypeScript (`npm test`), and both Python services on every push.
+* **Rationale:** Ensures parity between local lightweight runs and multi-container deployments on Docker/AWS.

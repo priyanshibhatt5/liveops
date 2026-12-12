@@ -2,7 +2,7 @@
   "modelVersion": "ml-v1.0.0",
   "datasetVersion": "shopflow-sim-episodes-v1",
   "seed": 42,
-  "trainedAt": "2026-12-11T16:27:22.967720+00:00",
+  "trainedAt": "2026-12-12T10:01:18.798505+00:00",
   "syntheticShopFlowEvaluation": true,
   "leakagePrevention": "GroupShuffleSplit by independent episode_id (healthy-only baseline fit for IsolationForest)",
   "caveat": "All metrics measure held-out synthetic ShopFlow fault-injection episodes (7 profiles), NOT production tenant accuracy.",
