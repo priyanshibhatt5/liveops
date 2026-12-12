@@ -92,13 +92,16 @@ def detect_metric_anomaly(
     scaled_vec = bundle.anomaly_scaler.transform(vector.reshape(1, -1))
     decision = float(bundle.isolation_forest.decision_function(scaled_vec)[0])
     iso_pred = int(bundle.isolation_forest.predict(scaled_vec)[0])
+    oc_dec = float(-bundle.one_class_svm.decision_function(scaled_vec)[0])
 
-    # Sigmoid mapping on (-decision) plus normalized Z-score when univariate history varies
+    # Hybrid scoring combines tree isolation (-iso_dec) and RBF OneClassSVM boundary margin (-oc_dec >= 1.1)
+    # so shifts along zero-variance healthy baselines (such as worker_queue_depth) are detected cleanly.
     iso_severity = max(0.0, (-decision) * 12.0 + 1.5) if iso_pred == -1 else max(0.0, (-decision) * 6.0)
+    oc_severity = max(0.0, oc_dec + 1.1)
     abs_series_z = abs(series_z)
     use_iso = len(mapped_features) >= 2 or primary_slot is not None
-    combined_score = max(iso_severity, abs_series_z) if use_iso else abs_series_z
-    is_anomaly = bool((use_iso and iso_pred == -1 and combined_score >= 2.2) or abs_series_z >= 3.0)
+    combined_score = max(iso_severity, oc_severity, abs_series_z) if use_iso else abs_series_z
+    is_anomaly = bool((use_iso and combined_score >= 2.2 and (iso_pred == -1 or oc_dec >= 1.1)) or abs_series_z >= 3.0)
 
     # Confidence bounded below 0.99; penalize when sample size is barely over threshold
     sample_factor = min(1.0, len(values) / 60.0)
@@ -134,7 +137,7 @@ def detect_metric_anomaly(
         isAnomaly=is_anomaly,
         anomalyScore=round(combined_score, 4),
         confidence=confidence,
-        detectorType="ISOLATION_FOREST_ML" if use_iso else "ZSCORE_STATISTICAL_ML",
+        detectorType="HYBRID_ISO_OCSVM_ML" if use_iso else "ZSCORE_STATISTICAL_ML",
         modelVersion=MODEL_VERSION,
         insufficientData=False,
         fallbackUsed=False,

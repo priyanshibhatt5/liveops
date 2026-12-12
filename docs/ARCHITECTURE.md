@@ -96,8 +96,8 @@ Existing classes in `com.liveops.{config,security,domain,repository,service,web}
 
 ## 6. Python ML Service Architecture (`ml-service/`)
 
-* Runs as a standalone FastAPI process (`:8090`) communicating strictly over versioned JSON REST (`/ml/v1/*`) with Spring Boot.
-* Uses `scikit-learn` (`IsolationForest`, `TfidfVectorizer`, `LogisticRegression`/calibrated scoring), `pandas`, `numpy`, and `joblib` for versioned model artifacts (`models/v1/`).
+* Runs as a standalone FastAPI process (`:8090`) communicating strictly over versioned JSON REST (`/ml/v1/*`) with Spring Boot (`LIVEOPS_ML_ENV=production` fail-closes on missing `LIVEOPS_ML_SHARED_SECRET`).
+* Uses `scikit-learn` (`Hybrid IsolationForest + OneClassSVM`, `TfidfVectorizer`, `AgglomerativeClustering`, calibrated `LogisticRegression`), `numpy`, and `joblib` for versioned model artifacts (`models/v1/`).
 * Every endpoint returns `model_version`, `confidence` / `uncertainty`, `contributing_features`, and `fallback_used`. Spring Boot enforces deterministic rule fallbacks if ML is unreachable or reports insufficient data.
 
 ---

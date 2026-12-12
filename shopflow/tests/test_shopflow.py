@@ -111,6 +111,15 @@ class ShopFlowDemoTests(unittest.TestCase):
         resp = guarded_client.post("/faults/inject", json={"service_unavailable": True})
         self.assertEqual(403, resp.status_code)
 
+    def test_fault_injection_forced_disabled_in_production_env(self) -> None:
+        prod_app = create_app(
+            custom_settings=ShopFlowSettings(environment="production", allow_fault_injection=True),
+            enable_background_loop=False,
+        )
+        client = TestClient(prod_app)
+        resp = client.post("/faults/inject", json={"payment_timeout": True})
+        self.assertEqual(403, resp.status_code)
+
     def test_telemetry_shipper_sends_real_http_batches_and_alertmanager_lifecycle(self) -> None:
         captured: list[tuple[str, dict, dict]] = []
 

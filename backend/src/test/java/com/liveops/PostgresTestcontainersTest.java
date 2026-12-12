@@ -39,6 +39,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import com.liveops.modules.deployments.DeploymentDtos.DeploymentPolicyRequest;
+import com.liveops.modules.deployments.DeploymentPolicyService;
+import com.liveops.modules.experiments.ExperimentFailureType;
+import com.liveops.modules.experiments.RegressionDtos.CreateScenarioRequest;
+import com.liveops.modules.experiments.RegressionScenarioService;
+import com.liveops.service.RunbookService;
+import com.liveops.web.dto.OperationsDtos.CreateRunbookRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
@@ -68,9 +77,13 @@ class PostgresTestcontainersTest {
     @Autowired private MonitoredServiceService monitoredServiceService;
     @Autowired private TelemetryService telemetryService;
     @Autowired private AlertIngestionService alertIngestionService;
+    @Autowired private RegressionScenarioService regressionScenarioService;
+    @Autowired private DeploymentPolicyService deploymentPolicyService;
+    @Autowired private RunbookService runbookService;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     @Test
-    void flywayMigrationsV1ThroughV8AndCoreModulesWorkOnRealPostgres() {
+    void flywayMigrationsV1ThroughV13AndCoreModulesWorkOnRealPostgres() {
         AuthResponse auth = authService.register(new RegisterRequest(
                 "Postgres Org", "PG Admin", "pg@org.io", "Password123!"
         ));
@@ -121,5 +134,44 @@ class PostgresTestcontainersTest {
         assertNotNull(created.id());
         assertEquals(1, created.alertCount());
         assertFalse(auditService.list(principal.tenantId(), null, 0, 20).isEmpty());
+
+        Integer appliedMigrations = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true",
+                Integer.class
+        );
+        assertNotNull(appliedMigrations);
+        assertTrue(appliedMigrations >= 13, "Expected V1-V13 migrations on PostgreSQL 16");
+
+        var scenario = regressionScenarioService.createScenario(principal, new CreateScenarioRequest(
+                svc.id(),
+                null,
+                "PG Payment Timeout Scenario",
+                "Timeout regression probe",
+                ExperimentFailureType.PAYMENT_TIMEOUT,
+                "STAGING",
+                null,
+                null,
+                "Order returns 504 safely",
+                "Health recovers to 200",
+                null,
+                30,
+                "Reset simulated fault",
+                null
+        ));
+        assertNotNull(scenario.id());
+
+        var policy = deploymentPolicyService.upsertPolicy(principal, new DeploymentPolicyRequest(
+                "PG Default Release Policy", null, 35.0, 70.0, true, true, true, true, true, 3, true
+        ));
+        assertNotNull(policy.id());
+
+        var runbook = runbookService.create(principal.tenantId(), new CreateRunbookRequest(
+                svc.id(),
+                "PG Diagnostic Check",
+                "1. Probe ShopFlow\n2. Confirm recovery",
+                "DIAGNOSTIC_HEALTH_CHECK",
+                null
+        ));
+        assertNotNull(runbook.id());
     }
 }

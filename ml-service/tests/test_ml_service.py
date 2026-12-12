@@ -41,7 +41,11 @@ class MlServiceTestSuite(unittest.TestCase):
             self.assertIn("top3Accuracy", report["rootCauseRanking"])
             self.assertIn("datasetComposition", report)
             self.assertTrue((Path(tmp) / "isolation_forest.joblib").exists())
+            self.assertTrue((Path(tmp) / "one_class_svm.joblib").exists())
             self.assertTrue((Path(tmp) / "eval_report.json").exists())
+            self.assertIn("anomalyModelComparison", report)
+            self.assertGreaterEqual(report["anomalyDetection"]["perFaultProfile"]["queue_backlog"]["recall"], 0.90)
+            self.assertLess(report["anomalyModelComparison"]["isolationForestBaseline"]["perFaultProfile"]["queue_backlog"]["recall"], 0.20)
 
     def test_health_and_model_metadata(self) -> None:
         res = self.client.get("/health")
@@ -51,7 +55,7 @@ class MlServiceTestSuite(unittest.TestCase):
         meta = self.client.get("/ml/v1/models/metadata")
         self.assertEqual(meta.status_code, 200)
         body = meta.json()
-        self.assertEqual(body["modelVersion"], "ml-v1.0.0")
+        self.assertEqual(body["modelVersion"], "ml-v1.1.0")
         self.assertTrue(body["evaluation"]["syntheticShopFlowEvaluation"])
 
     def test_anomaly_insufficient_data_below_threshold(self) -> None:
@@ -97,6 +101,42 @@ class MlServiceTestSuite(unittest.TestCase):
         self.assertTrue(data["isAnomaly"])
         self.assertGreater(data["anomalyScore"], 2.5)
         self.assertGreater(len(data["contributingFeatures"]), 1)
+
+    def test_gradual_queue_backlog_detected_while_minor_jitter_tolerated(self) -> None:
+        base_history = [{"value": 71.0 + (i % 4)} for i in range(25)]
+        mild = self.client.post(
+            "/ml/v1/anomaly/detect",
+            json={
+                "correlationId": "corr-q-mild",
+                "tenantId": "t-1",
+                "serviceId": "s-worker",
+                "metricName": "order_latency_ms",
+                "history": base_history,
+                "currentSample": {"value": 72.0},
+                "auxFeatures": {"worker_queue_depth": 2.0, "db_pool_usage_pct": 10.8},
+            },
+        )
+        self.assertEqual(mild.status_code, 200)
+        self.assertFalse(mild.json()["isAnomaly"])
+
+        gradual = self.client.post(
+            "/ml/v1/anomaly/detect",
+            json={
+                "correlationId": "corr-q-backlog",
+                "tenantId": "t-1",
+                "serviceId": "s-worker",
+                "metricName": "order_latency_ms",
+                "history": base_history,
+                "currentSample": {"value": 72.0},
+                "auxFeatures": {"worker_queue_depth": 16.0, "db_pool_usage_pct": 16.4},
+            },
+        )
+        self.assertEqual(gradual.status_code, 200)
+        body = gradual.json()
+        self.assertTrue(body["isAnomaly"])
+        self.assertEqual(body["detectorType"], "HYBRID_ISO_OCSVM_ML")
+        self.assertGreaterEqual(body["anomalyScore"], 2.2)
+        self.assertEqual(body["contributingFeatures"][0]["feature"], "worker_queue_depth")
 
     def test_fingerprint_strips_uuids_and_timestamps(self) -> None:
         payload_a = {
@@ -351,6 +391,13 @@ class MlServiceTestSuite(unittest.TestCase):
                 json={"seed": 42, "numEpisodes": 60},
             )
             self.assertEqual(ok_train.status_code, 200)
-            self.assertEqual(ok_train.json()["modelVersion"], "ml-v1.0.0")
+            self.assertEqual(ok_train.json()["modelVersion"], "ml-v1.1.0")
         finally:
             app.dependency_overrides.clear()
+
+    def test_production_startup_requires_non_default_shared_secret(self) -> None:
+        with self.assertRaises(RuntimeError):
+            MlSettings(environment="production", shared_secret="").validate_for_startup()
+        with self.assertRaises(RuntimeError):
+            MlSettings(environment="production", shared_secret="dev-ml-shared-secret").validate_for_startup()
+        MlSettings(environment="production", shared_secret="prod-ml-shared-secret-32-chars-ok").validate_for_startup()

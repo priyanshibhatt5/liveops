@@ -41,6 +41,9 @@ management:
 
 liveops:
   jwt-secret: ${LIVEOPS_JWT_SECRET:liveops-dev-super-secret-jwt-key-at-least-32-bytes-long}
+  previous-jwt-secret: ${LIVEOPS_PREVIOUS_JWT_SECRET:}
+  encryption-key: ${LIVEOPS_ENCRYPTION_KEY:}
+  previous-encryption-key: ${LIVEOPS_PREVIOUS_ENCRYPTION_KEY:}
   jwt-expiration-ms: 86400000
   health-check-enabled: ${LIVEOPS_HEALTH_CHECK_ENABLED:true}
   allow-private-health-urls: ${LIVEOPS_ALLOW_PRIVATE_HEALTH_URLS:true}

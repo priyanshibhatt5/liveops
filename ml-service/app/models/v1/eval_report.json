@@ -1,10 +1,10 @@
 {
-  "modelVersion": "ml-v1.0.0",
+  "modelVersion": "ml-v1.1.0",
   "datasetVersion": "shopflow-sim-episodes-v1",
   "seed": 42,
-  "trainedAt": "2026-12-12T10:01:18.798505+00:00",
+  "trainedAt": "2026-12-12T11:20:40.550877+00:00",
   "syntheticShopFlowEvaluation": true,
-  "leakagePrevention": "GroupShuffleSplit by independent episode_id (healthy-only baseline fit for IsolationForest)",
+  "leakagePrevention": "GroupShuffleSplit by independent episode_id (healthy-only baseline fit for IsolationForest & OneClassSVM)",
   "caveat": "All metrics measure held-out synthetic ShopFlow fault-injection episodes (7 profiles), NOT production tenant accuracy.",
   "datasetComposition": {
     "anomalyTotalSamples": 1440,
@@ -38,18 +38,18 @@
     "testEpisodes": 18,
     "testSamples": 432,
     "testAnomalies": 120,
-    "precision": 0.8818,
-    "recall": 0.8083,
-    "f1": 0.8435,
-    "falsePositiveRate": 0.0417,
-    "rocAuc": 0.9112,
-    "prAuc": 0.8895,
+    "precision": 0.9836,
+    "recall": 1.0,
+    "f1": 0.9917,
+    "falsePositiveRate": 0.0064,
+    "rocAuc": 1.0,
+    "prAuc": 1.0,
     "confusionMatrix": {
-      "tn": 299,
-      "fp": 13,
-      "fn": 23,
-      "tp": 97,
-      "falsePositiveRate": 0.0417
+      "tn": 310,
+      "fp": 2,
+      "fn": 0,
+      "tp": 120,
+      "falsePositiveRate": 0.0064
     },
     "perFaultProfile": {
       "db_pool_exhaustion": {
@@ -59,8 +59,8 @@
       },
       "healthy": {
         "samples": 312,
-        "falsePositives": 13,
-        "falsePositiveRate": 0.0417
+        "falsePositives": 2,
+        "falsePositiveRate": 0.0064
       },
       "latency_spike": {
         "samples": 36,
@@ -74,15 +74,366 @@
       },
       "queue_backlog": {
         "samples": 24,
-        "detected": 1,
-        "recall": 0.0417
+        "detected": 24,
+        "recall": 1.0
       },
       "retry_storm": {
         "samples": 12,
         "detected": 12,
         "recall": 1.0
       }
-    }
+    },
+    "gradualQueueProbe": [
+      {
+        "queueDepth": 0,
+        "dbPoolPct": 10.0,
+        "hybridScore": 1.059,
+        "isoForestFlag": false,
+        "hybridFlag": false
+      },
+      {
+        "queueDepth": 2,
+        "dbPoolPct": 10.8,
+        "hybridScore": 1.356,
+        "isoForestFlag": false,
+        "hybridFlag": false
+      },
+      {
+        "queueDepth": 4,
+        "dbPoolPct": 11.6,
+        "hybridScore": 2.086,
+        "isoForestFlag": false,
+        "hybridFlag": false
+      },
+      {
+        "queueDepth": 6,
+        "dbPoolPct": 12.4,
+        "hybridScore": 2.907,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      },
+      {
+        "queueDepth": 8,
+        "dbPoolPct": 13.2,
+        "hybridScore": 3.544,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      },
+      {
+        "queueDepth": 12,
+        "dbPoolPct": 14.8,
+        "hybridScore": 4.087,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      },
+      {
+        "queueDepth": 16,
+        "dbPoolPct": 16.4,
+        "hybridScore": 4.167,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      },
+      {
+        "queueDepth": 20,
+        "dbPoolPct": 18.0,
+        "hybridScore": 4.172,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      },
+      {
+        "queueDepth": 30,
+        "dbPoolPct": 22.0,
+        "hybridScore": 4.172,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      },
+      {
+        "queueDepth": 50,
+        "dbPoolPct": 30.0,
+        "hybridScore": 4.172,
+        "isoForestFlag": false,
+        "hybridFlag": true
+      }
+    ]
+  },
+  "anomalyModelComparison": {
+    "isolationForestBaseline": {
+      "trainEpisodes": 42,
+      "testEpisodes": 18,
+      "testSamples": 432,
+      "testAnomalies": 120,
+      "precision": 0.8818,
+      "recall": 0.8083,
+      "f1": 0.8435,
+      "falsePositiveRate": 0.0417,
+      "rocAuc": 0.9112,
+      "prAuc": 0.8895,
+      "confusionMatrix": {
+        "tn": 299,
+        "fp": 13,
+        "fn": 23,
+        "tp": 97,
+        "falsePositiveRate": 0.0417
+      },
+      "perFaultProfile": {
+        "db_pool_exhaustion": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "healthy": {
+          "samples": 312,
+          "falsePositives": 13,
+          "falsePositiveRate": 0.0417
+        },
+        "latency_spike": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "payment_timeout": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        },
+        "queue_backlog": {
+          "samples": 24,
+          "detected": 1,
+          "recall": 0.0417
+        },
+        "retry_storm": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        }
+      }
+    },
+    "oneClassSvmRbf": {
+      "trainEpisodes": 42,
+      "testEpisodes": 18,
+      "testSamples": 432,
+      "testAnomalies": 120,
+      "precision": 0.9375,
+      "recall": 1.0,
+      "f1": 0.9677,
+      "falsePositiveRate": 0.0256,
+      "rocAuc": 1.0,
+      "prAuc": 1.0,
+      "confusionMatrix": {
+        "tn": 304,
+        "fp": 8,
+        "fn": 0,
+        "tp": 120,
+        "falsePositiveRate": 0.0256
+      },
+      "perFaultProfile": {
+        "db_pool_exhaustion": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "healthy": {
+          "samples": 312,
+          "falsePositives": 8,
+          "falsePositiveRate": 0.0256
+        },
+        "latency_spike": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "payment_timeout": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        },
+        "queue_backlog": {
+          "samples": 24,
+          "detected": 24,
+          "recall": 1.0
+        },
+        "retry_storm": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        }
+      }
+    },
+    "localOutlierFactor": {
+      "trainEpisodes": 42,
+      "testEpisodes": 18,
+      "testSamples": 432,
+      "testAnomalies": 120,
+      "precision": 0.9375,
+      "recall": 1.0,
+      "f1": 0.9677,
+      "falsePositiveRate": 0.0256,
+      "rocAuc": 1.0,
+      "prAuc": 1.0,
+      "confusionMatrix": {
+        "tn": 304,
+        "fp": 8,
+        "fn": 0,
+        "tp": 120,
+        "falsePositiveRate": 0.0256
+      },
+      "perFaultProfile": {
+        "db_pool_exhaustion": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "healthy": {
+          "samples": 312,
+          "falsePositives": 8,
+          "falsePositiveRate": 0.0256
+        },
+        "latency_spike": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "payment_timeout": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        },
+        "queue_backlog": {
+          "samples": 24,
+          "detected": 24,
+          "recall": 1.0
+        },
+        "retry_storm": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        }
+      }
+    },
+    "hybridIsoPlusOcsvm": {
+      "trainEpisodes": 42,
+      "testEpisodes": 18,
+      "testSamples": 432,
+      "testAnomalies": 120,
+      "precision": 0.9836,
+      "recall": 1.0,
+      "f1": 0.9917,
+      "falsePositiveRate": 0.0064,
+      "rocAuc": 1.0,
+      "prAuc": 1.0,
+      "confusionMatrix": {
+        "tn": 310,
+        "fp": 2,
+        "fn": 0,
+        "tp": 120,
+        "falsePositiveRate": 0.0064
+      },
+      "perFaultProfile": {
+        "db_pool_exhaustion": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "healthy": {
+          "samples": 312,
+          "falsePositives": 2,
+          "falsePositiveRate": 0.0064
+        },
+        "latency_spike": {
+          "samples": 36,
+          "detected": 36,
+          "recall": 1.0
+        },
+        "payment_timeout": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        },
+        "queue_backlog": {
+          "samples": 24,
+          "detected": 24,
+          "recall": 1.0
+        },
+        "retry_storm": {
+          "samples": 12,
+          "detected": 12,
+          "recall": 1.0
+        }
+      },
+      "gradualQueueProbe": [
+        {
+          "queueDepth": 0,
+          "dbPoolPct": 10.0,
+          "hybridScore": 1.059,
+          "isoForestFlag": false,
+          "hybridFlag": false
+        },
+        {
+          "queueDepth": 2,
+          "dbPoolPct": 10.8,
+          "hybridScore": 1.356,
+          "isoForestFlag": false,
+          "hybridFlag": false
+        },
+        {
+          "queueDepth": 4,
+          "dbPoolPct": 11.6,
+          "hybridScore": 2.086,
+          "isoForestFlag": false,
+          "hybridFlag": false
+        },
+        {
+          "queueDepth": 6,
+          "dbPoolPct": 12.4,
+          "hybridScore": 2.907,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        },
+        {
+          "queueDepth": 8,
+          "dbPoolPct": 13.2,
+          "hybridScore": 3.544,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        },
+        {
+          "queueDepth": 12,
+          "dbPoolPct": 14.8,
+          "hybridScore": 4.087,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        },
+        {
+          "queueDepth": 16,
+          "dbPoolPct": 16.4,
+          "hybridScore": 4.167,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        },
+        {
+          "queueDepth": 20,
+          "dbPoolPct": 18.0,
+          "hybridScore": 4.172,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        },
+        {
+          "queueDepth": 30,
+          "dbPoolPct": 22.0,
+          "hybridScore": 4.172,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        },
+        {
+          "queueDepth": 50,
+          "dbPoolPct": 30.0,
+          "hybridScore": 4.172,
+          "isoForestFlag": false,
+          "hybridFlag": true
+        }
+      ]
+    },
+    "tradeoffSummary": "Pure IsolationForest cannot split zero-variance healthy features (error_rate_pct=0, db_pool_usage_pct=10, worker_queue_depth=0), yielding 0.0417 recall on isolated queue_backlog faults. Adding OneClassSVM(rbf, nu=0.02) over scale-floored healthy features detects multi-dimensional queue/pool excursions above the margin (-dec >= 1.1) while tolerating small transient bursts (q<=4) and preserving tree splits."
   },
   "similarityRanking": {
     "queryCount": 6,

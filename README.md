@@ -203,7 +203,7 @@ LiveOps runs smoothly on resource-constrained machines using H2 (PostgreSQL comp
    ```
 
 ### Option B: Full Containerized Stack (Docker / PostgreSQL / Redis / Kafka)
-Copy `.env.example` to `.env` (override `LIVEOPS_JWT_SECRET`, `LIVEOPS_ML_SHARED_SECRET`, `POSTGRES_PASSWORD`, etc. before non-local use), then run:
+Copy `.env.example` to `.env` and replace **all** placeholder secrets (`LIVEOPS_JWT_SECRET`, `LIVEOPS_ENCRYPTION_KEY`, `LIVEOPS_ML_SHARED_SECRET`, `SPRING_DATASOURCE_PASSWORD`, `GF_SECURITY_ADMIN_PASSWORD` — non-local profiles fail startup on missing/template secrets), then run:
 ```bash
 docker compose --profile demo --profile observability up --build
 ```
@@ -218,10 +218,10 @@ All suites below have been executed directly in this repository:
 
 | Component | Command | Observed Result |
 | --- | --- | --- |
-| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 27, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:57 min`). Covers Identity & RBAC, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
-| **Frontend (`frontend/`)** | `npm test && npm run build` | `3/3` UI/API contract tests passed (`1.38s`), `tsc -b && vite build` passed (`✓ built in 8.53s`), plus live browser E2E walkthrough across all 22 routes on `:5173`. |
-| **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 11 tests in 5.540s - OK` (episode-split evaluation, protected training auth, similarity clustering, rule-based recurrence, hybrid release risk). |
-| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 4 tests in 1.564s - OK` (component health, Prometheus metrics, controlled fault injection, allowlisted remediation & reset). |
+| **Backend (`backend/`)** | `.\mvnw.cmd test -o` | `Tests run: 29, Failures: 0, Errors: 0, Skipped: 1` (`BUILD SUCCESS`, `04:00 min`). Covers Identity, RBAC & Fail-Closed Production Secret Validation / Key Rotation, Multi-Tenant Isolation, Telemetry/Alertmanager Ingestion, Outbox & Kafka, Incident State Machine, STOMP Incident Room, ML Fallbacks, Incident-to-Regression Engine, GitHub Release Gate, Safe Remediation, and Filtered Reliability Analytics (`PostgresTestcontainersTest` skips locally when Docker is unavailable and runs in CI). |
+| **Frontend (`frontend/`)** | `npm test && npm run build && npm run test:e2e` | `3/3` unit/contract tests (`815.03ms`), `tsc -b && vite build` (`✓ built in 7.77s`), and **Playwright Chrome E2E (`1 passed` in `25.8s` / `1.3m` total)** covering registration/login, apps/services, alerts/incidents, live STOMP chat/notes, remediation approval, regression verification & deployment risk. |
+| **ML Service (`ml-service/`)** | `python -m unittest discover -s tests -v` | `Ran 13 tests in 9.608s - OK` (`ml-v1.1.0`: `Hybrid IsolationForest + OneClassSVM` achieving `1.0000` `queue_backlog` recall on held-out episodes, gradual queue tolerance `q<=4`, production auth guard, clustering, recurrence & release risk). |
+| **ShopFlow (`shopflow/`)** | `python -m unittest discover -s tests -v` | `Ran 5 tests in 0.418s - OK` (component health, Prometheus metrics, `SHOPFLOW_ENV=production` fault guard, controlled fault injection, allowlisted remediation & reset). |
 | **Full 23-Step E2E** | Cross-stack (`:18080` / `:18090` / `:18095`) | `23/23` closed-loop steps passed (org/ShopFlow registration, `payment_timeout` injection, ML `IsolationForest`, idempotent Alertmanager auto-incident, 2-session STOMP collaboration, approval-gated remediation & health recovery, regression scenario verification, signed GitHub PR release risk `WARNING`). See [TESTING.md](docs/TESTING.md). |
 
 ---

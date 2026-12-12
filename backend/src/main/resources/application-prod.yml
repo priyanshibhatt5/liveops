@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    driver-class-name: org.postgresql.Driver
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  h2:
+    console:
+      enabled: false
+
+management:
+  health:
+    redis:
+      enabled: ${LIVEOPS_REDIS_ENABLED:true}
+
+liveops:
+  jwt-secret: ${LIVEOPS_JWT_SECRET:}
+  previous-jwt-secret: ${LIVEOPS_PREVIOUS_JWT_SECRET:}
+  encryption-key: ${LIVEOPS_ENCRYPTION_KEY:}
+  previous-encryption-key: ${LIVEOPS_PREVIOUS_ENCRYPTION_KEY:}
+  allow-private-health-urls: false
+  kafka-enabled: ${LIVEOPS_KAFKA_ENABLED:true}
+  redis-enabled: ${LIVEOPS_REDIS_ENABLED:true}
+  ml:
+    shared-secret: ${LIVEOPS_ML_SHARED_SECRET:}

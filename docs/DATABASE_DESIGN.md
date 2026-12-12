@@ -75,5 +75,7 @@ erDiagram
 
 ---
 
-## 3. Planned Enhancements (`V14+`)
-* Extended multi-environment canary rollout automation & Playwright browser E2E suite
+## 3. PostgreSQL Compatibility & Future Enhancements (`V14+`)
+* All `V1`–`V13` Flyway scripts use standard PostgreSQL types (`UUID`, `VARCHAR`, `TEXT`, `TIMESTAMP WITH TIME ZONE`, `DOUBLE PRECISION`, `BOOLEAN`), with zero vendor-specific native SQL queries in Spring Data JPA (`ddl-auto: validate`).
+* `PostgresTestcontainersTest` verifies full `V1`–`V13` migration count (`>= 13`) and end-to-end persistence on `postgres:16-alpine` (executed automatically in GitHub Actions CI where Docker is available; skipped locally when Docker is absent).
+* Future (`V14+`): Extended multi-environment canary rollout strategies.

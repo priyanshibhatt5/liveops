@@ -64,9 +64,14 @@ def verify_training_auth(
 
 app = FastAPI(
     title="LiveOps ML Intelligence Service",
-    version="1.0.0",
+    version="1.1.0",
     description="Lightweight, lazy-loaded anomaly detection, incident intelligence, and release risk API for LiveOps.",
 )
+
+
+@app.on_event("startup")
+def validate_startup_configuration() -> None:
+    get_settings().validate_for_startup()
 
 
 @app.get("/health")

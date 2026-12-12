@@ -3,7 +3,7 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/liveops}
     driver-class-name: org.postgresql.Driver
     username: ${SPRING_DATASOURCE_USERNAME:liveops}
-    password: ${SPRING_DATASOURCE_PASSWORD:liveops_dev_password}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
   h2:
     console:
       enabled: false
@@ -14,6 +14,10 @@ management:
       enabled: ${LIVEOPS_REDIS_ENABLED:true}
 
 liveops:
+  jwt-secret: ${LIVEOPS_JWT_SECRET:}
+  encryption-key: ${LIVEOPS_ENCRYPTION_KEY:}
   allow-private-health-urls: ${LIVEOPS_ALLOW_PRIVATE_HEALTH_URLS:false}
   kafka-enabled: ${LIVEOPS_KAFKA_ENABLED:true}
   redis-enabled: ${LIVEOPS_REDIS_ENABLED:true}
+  ml:
+    shared-secret: ${LIVEOPS_ML_SHARED_SECRET:}
