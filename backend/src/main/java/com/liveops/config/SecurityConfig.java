@@ -56,7 +56,7 @@ public class SecurityConfig {
                                 "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
                                 "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"
                         ).permitAll()
-                        .requestMatchers("/api/webhooks/**", "/api/v1/webhooks/alertmanager/*").permitAll()
+                        .requestMatchers("/api/webhooks/**", "/api/v1/webhooks/alertmanager/*", "/api/v1/webhooks/github/**").permitAll()
                         .requestMatchers("/ws/**", "/actuator/health", "/actuator/prometheus", "/h2-console/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .anyRequest().authenticated()

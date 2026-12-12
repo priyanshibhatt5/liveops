@@ -50,6 +50,10 @@
 | Intelligence (v1) | `POST /api/v1/incidents/{id}/intelligence/refresh`, `POST .../feedback`, `POST /api/v1/intelligence/release-risk` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Recompute snapshot, submit similarity feedback, evaluate release risk (`ALLOW`/`WARN`/`BLOCK`, also `/api/v1/deployments/risk-score`) |
 | Regression Prevention (v1) | `GET /api/v1/regression/summary`, `GET /api/v1/regression/scenarios`, `GET .../scenarios/{id}`, `GET /api/v1/regression/executions`, `GET .../executions/{id}` | Authenticated (`tenant_id` isolated) | Suite summary, filterable scenario library / verified suite (`verifiedOnly=true`), immutable version history, live execution status & before/after evidence |
 | Regression Prevention (v1) | `POST /api/v1/regression/incidents/{id}/generate`, `POST /scenarios`, `PUT /scenarios/{id}`, `POST /scenarios/{id}/{approve,archive,clone,execute}`, `POST /executions/{id}/cancel` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | Generate from resolved incident, versioned edits, review/approval, scenario cloning, isolated allowlisted fault execution (`202`), timeout/cancel & guaranteed cleanup |
+| GitHub Release Gate (v1) | `GET /api/v1/github/oauth/config`, `GET /connections`, `GET /deliveries`, `POST /api/v1/webhooks/github/{serviceKey}` | Authenticated / HMAC-SHA256 webhook | OAuth setup, encrypted repo connections, permission verification, idempotent (`X-GitHub-Delivery`) PR/commit/release/deployment webhooks -> automated risk assessment |
+| GitHub Release Gate (v1) | `POST /api/v1/github/oauth/exchange`, `POST /connections`, `POST /connections/{id}/verify` | `ORGANIZATION_OWNER`, `ADMIN`, `ENGINEER` | OAuth code exchange, repository registration, live GitHub scope/permission check |
+| Deployment Intelligence (v1) | `GET /api/v1/deployments/summary`, `GET /api/v1/deployments`, `GET /api/v1/deployments/{id}`, `GET /api/v1/deployments/policies` | Authenticated (`tenant_id` isolated) | Deployment risk history, evidence reports (changed configs, matched incidents, executed experiments, policy decision) & active policies |
+| Deployment Intelligence (v1) | `POST /api/v1/deployments/evaluate` (`ENGINEER+`), `POST /api/v1/deployments/policies` (`ADMIN+`) | `ENGINEER+` / `ADMIN+` | Trigger PR/release evaluation (with staging regression execution) and configure blocking/warning thresholds |
 
 ---
 
@@ -62,4 +66,4 @@ Protected by optional shared header `X-LiveOps-ML-Secret`; accepts tenant-scoped
 ---
 
 ## 4. Planned Subsequent Endpoints (`/api/v1/...`)
-* **Deployments:** `POST /api/v1/deployments/evaluate`, `GET /api/v1/deployments`, `GET/POST /api/v1/deployment-policies`
+* **Remediation Workflows:** `POST /api/v1/remediation/execute`, `POST /api/v1/remediation/{id}/approve`

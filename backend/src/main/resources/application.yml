@@ -65,3 +65,10 @@ liveops:
     read-timeout-ms: ${LIVEOPS_ML_READ_TIMEOUT_MS:6000}
     circuit-breaker-failure-threshold: ${LIVEOPS_ML_CB_FAILURE_THRESHOLD:3}
     circuit-breaker-open-seconds: ${LIVEOPS_ML_CB_OPEN_SECONDS:30}
+  github:
+    api-base-url: ${LIVEOPS_GITHUB_API_URL:https://api.github.com}
+    oauth-authorize-url: ${LIVEOPS_GITHUB_OAUTH_AUTHORIZE_URL:https://github.com/login/oauth/authorize}
+    oauth-token-url: ${LIVEOPS_GITHUB_OAUTH_TOKEN_URL:https://github.com/login/oauth/access_token}
+    oauth-client-id: ${LIVEOPS_GITHUB_CLIENT_ID:}
+    oauth-client-secret: ${LIVEOPS_GITHUB_CLIENT_SECRET:}
+    app-slug: ${LIVEOPS_GITHUB_APP_SLUG:liveops-release-gate}

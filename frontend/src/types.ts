@@ -9,6 +9,7 @@ export type WorkspaceTab =
   | 'incidents'
   | 'intelligence'
   | 'regression'
+  | 'deployments'
   | 'runbooks'
   | 'analytics'
   | 'team';
@@ -746,5 +747,140 @@ export interface RegressionSuiteSummaryView {
   totalExecutions: number;
   passedExecutions: number;
   coveredServiceCount: number;
+}
+
+export type DeploymentDecision = 'PASS' | 'WARNING' | 'BLOCK';
+export type GitHubAuthMode = 'OAUTH_APP' | 'GITHUB_APP' | 'WEBHOOK_ONLY';
+export type GitHubPermissionStatus = 'CONNECTED' | 'INCOMPLETE_PERMISSIONS' | 'TOKEN_MISSING' | 'UNAUTHORIZED';
+
+export interface GitHubConnectionView {
+  id: string;
+  serviceId: string | null;
+  serviceName: string | null;
+  repoFullName: string;
+  authMode: GitHubAuthMode;
+  oauthClientId: string | null;
+  installationId: string | null;
+  hasAccessToken: boolean;
+  tokenHint: string | null;
+  hasWebhookSecret: boolean;
+  grantedScopes: string[];
+  permissionStatus: GitHubPermissionStatus;
+  defaultBranch: string;
+  lastVerifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GitHubOAuthAuthorizeView {
+  oauthConfigured: boolean;
+  appSlug: string;
+  authorizeUrl: string | null;
+  setupInstructions: string;
+}
+
+export interface GitHubWebhookDeliveryView {
+  id: string;
+  serviceId: string | null;
+  deliveryId: string;
+  eventType: string;
+  repoFullName: string;
+  signatureValid: boolean;
+  payloadSummary: string | null;
+  receivedAt: string;
+}
+
+export interface DeploymentPolicyView {
+  id: string | null;
+  tenantId: string;
+  serviceId: string | null;
+  serviceName: string;
+  name: string;
+  warnRiskThreshold: number;
+  blockRiskThreshold: number;
+  requireRegressionExecution: boolean;
+  blockOnFailedExperiment: boolean;
+  warnOnMissingHistory: boolean;
+  warnOnIncompleteGithubPerms: boolean;
+  autoExecuteVerifiedScenarios: boolean;
+  maxExperimentsPerRelease: number;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConfigChangeFinding {
+  filePath: string;
+  category: string;
+  riskSignal: string;
+  detail: string;
+}
+
+export interface MatchedIncidentEvidence {
+  incidentId: string;
+  serviceName: string;
+  title: string;
+  severity: string;
+  status: string;
+  similarityScore: number;
+  rationale: string;
+  resolutionNote: string | null;
+}
+
+export interface ExecutedExperimentSummary {
+  scenarioId: string;
+  scenarioTitle: string;
+  executionId: string;
+  failureType: string;
+  executionStatus: string;
+  outcome: string;
+  failureReproduced: boolean;
+  cleanupVerified: boolean;
+  recoveryVerified: boolean;
+  summary: string | null;
+  beforeMetrics: MetricSnapshotView | null;
+  duringMetrics: MetricSnapshotView | null;
+  afterMetrics: MetricSnapshotView | null;
+}
+
+export interface DeploymentAssessmentView {
+  id: string;
+  tenantId: string;
+  serviceId: string | null;
+  serviceName: string;
+  githubConnectionId: string | null;
+  policyId: string | null;
+  eventSource: string;
+  repoFullName: string | null;
+  prNumber: number | null;
+  commitSha: string | null;
+  releaseTag: string | null;
+  targetEnvironment: string;
+  changedFiles: string[];
+  changedComponents: string[];
+  configChanges: ConfigChangeFinding[];
+  matchedIncidents: MatchedIncidentEvidence[];
+  selectedScenarioIds: string[];
+  experimentResults: ExecutedExperimentSummary[];
+  measuredMetrics: string[];
+  experimentsActuallyExecuted: boolean;
+  riskScore: number;
+  mlRiskScore: number | null;
+  decision: DeploymentDecision;
+  riskFactors: string[];
+  policyApplied: DeploymentPolicyView | null;
+  evidenceExplanation: string;
+  missingHistoricalData: boolean;
+  githubPermissionsComplete: boolean;
+  createdAt: string;
+}
+
+export interface DeploymentSummaryView {
+  totalAssessments: number;
+  passCount: number;
+  warningCount: number;
+  blockCount: number;
+  experimentTestedCount: number;
+  githubConnectionsCount: number;
 }
 

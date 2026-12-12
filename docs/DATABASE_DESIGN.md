@@ -63,6 +63,10 @@ erDiagram
 | `V11` | `failure_scenarios` | `id (UUID)` | `tenant_id -> tenants(id)`, `source_incident_id -> incidents(id)`, `target_service_id -> monitored_services(id)`, `cloned_from_scenario_id` | Tracks `CANDIDATE`/`APPROVED`/`VERIFIED`/`ARCHIVED`, `latest_version`, `verified_version`, `reuse_count`, `idx_failure_scenarios_tenant_status`, `idx_failure_scenarios_tenant_service` |
 | `V11` | `failure_scenario_versions` | `id (UUID)` | `tenant_id`, `scenario_id -> failure_scenarios(id)`, `target_service_id` | `UNIQUE (scenario_id, version_number)`, immutable versioned allowlisted fault parameters, preconditions, resource limits, timeout, cleanup procedure & verification criteria |
 | `V11` | `experiment_executions` | `id (UUID)` | `tenant_id`, `scenario_id`, `scenario_version_id`, `target_service_id` | Stores isolated execution status/outcome, `failure_reproduced`, `cleanup_verified`, `recovery_verified`, before/during/after metrics, deltas, criteria eval & step logs |
+| `V12` | `github_connections` | `id (UUID)` | `tenant_id -> tenants(id)`, `service_id -> monitored_services(id)` | `UNIQUE (tenant_id, repo_full_name)`, AES-GCM encrypted OAuth/App token (`token_hint` only in views), granted scopes & permission verification status |
+| `V12` | `github_webhook_deliveries` | `id (UUID)` | `tenant_id -> tenants(id)`, `service_id` | `UNIQUE (tenant_id, delivery_id)`, HMAC-SHA256 verification status & duplicate webhook delivery guard |
+| `V12` | `deployment_policies` | `id (UUID)` | `tenant_id -> tenants(id)`, `service_id` | Configurable `warn_risk_threshold`, `block_risk_threshold`, `require_regression_execution`, `block_on_failed_experiment`, `warn_on_missing_history`, `warn_on_incomplete_github_perms`, `auto_execute_verified_scenarios` |
+| `V12` | `deployment_assessments` | `id (UUID)` | `tenant_id`, `service_id`, `github_connection_id`, `policy_id` | Persists PR/Commit/Release/Webhook analysis, changed files & config findings, matched incidents, executed experiments, `experiments_actually_executed`, risk score, `PASS`/`WARNING`/`BLOCK` decision & evidence explanation |
 
 ### Retention & Storage Cleanup Strategy (`TelemetryRetentionScheduler`)
 * Automated hourly purge (`cron = "0 15 * * * *"`, disabled automatically when `liveops.telemetry.cleanup-enabled=false`) executes indexed bulk `DELETE` statements keyed on `ingested_at` / `received_at` / `detected_at` without loading rows into JVM memory.
@@ -70,9 +74,7 @@ erDiagram
 
 ---
 
-## 3. Planned Tables (`V12+` in Subsequent Phases)
+## 3. Planned Tables (`V13+` in Subsequent Phases)
 
-### `V12+` — Deployment Gate Persistence & Remediation Approvals
+### `V13+` — Extended Remediation Approval History
 * `remediation_executions (id PK, tenant_id FK, incident_id FK, runbook_id FK, action_key, status, requested_by_id FK, approved_by_id FK, pre_health_snapshot_json, post_health_snapshot_json, verified_healthy BOOLEAN, error_message, requested_at, completed_at)`
-* `deployments (id PK, tenant_id FK, application_id FK, service_id FK, version_tag, commit_sha, changed_files_json, risk_score, decision, decision_reasons_json, policy_id FK, created_by_id FK, created_at)`
-* `deployment_policies (id PK, tenant_id FK, name, warn_risk_threshold, block_risk_threshold, require_regression_pass BOOLEAN, enabled BOOLEAN, created_at)`

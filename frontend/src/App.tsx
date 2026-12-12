@@ -23,6 +23,7 @@ import { DependencyGraph } from './components/DependencyGraph';
 import { IncidentsPanel } from './components/IncidentsPanel';
 import { IntelligencePanel } from './components/IntelligencePanel';
 import { RegressionPanel } from './components/RegressionPanel';
+import { DeploymentsPanel } from './components/DeploymentsPanel';
 import { OverviewBento } from './components/OverviewBento';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -639,6 +640,13 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`nav-pill-btn ${activeTab === 'deployments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('deployments')}
+          >
+            Deployments
+          </button>
+          <button
+            type="button"
             className={`nav-pill-btn ${activeTab === 'applications' ? 'active' : ''}`}
             onClick={() => setActiveTab('applications')}
           >
@@ -875,6 +883,15 @@ export default function App() {
             canMutate={canMutate}
             preselectedScenarioId={selectedScenarioId}
             onScenarioConsumed={() => setSelectedScenarioId(null)}
+          />
+        )}
+
+        {activeTab === 'deployments' && token && (
+          <DeploymentsPanel
+            token={token}
+            services={services}
+            canMutate={canMutate}
+            canAdmin={canAdmin}
           />
         )}
 

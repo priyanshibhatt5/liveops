@@ -14,10 +14,17 @@ import type {
   GitHubActivityView,
   HealthCheckLogView,
   IncidentEventView,
+  DeploymentAssessmentView,
+  DeploymentPolicyView,
+  DeploymentSummaryView,
   ExperimentExecutionView,
   ExperimentFailureType,
   FailureScenarioView,
   FaultParametersSpec,
+  GitHubAuthMode,
+  GitHubConnectionView,
+  GitHubOAuthAuthorizeView,
+  GitHubWebhookDeliveryView,
   IncidentIntelligenceReportView,
   RegressionSuiteSummaryView,
   ResourceLimitsSpec,
@@ -775,4 +782,114 @@ export const api = {
       { method: 'POST' },
       token
     ),
+
+  getGitHubOAuthConfig: (token: string) =>
+    request<GitHubOAuthAuthorizeView>('/api/v1/github/oauth/config', {}, token),
+
+  exchangeGitHubOAuthCode: (
+    token: string,
+    body: {
+      serviceId?: string | null;
+      repoFullName: string;
+      code: string;
+      redirectUri?: string;
+      webhookSecret?: string;
+      defaultBranch?: string;
+    }
+  ) =>
+    request<GitHubConnectionView>(
+      '/api/v1/github/oauth/exchange',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  listGitHubConnections: (token: string) =>
+    request<GitHubConnectionView[]>('/api/v1/github/connections', {}, token),
+
+  upsertGitHubConnection: (
+    token: string,
+    body: {
+      serviceId?: string | null;
+      repoFullName: string;
+      authMode: GitHubAuthMode;
+      oauthClientId?: string;
+      installationId?: string;
+      accessToken?: string;
+      webhookSecret?: string;
+      grantedScopes?: string;
+      defaultBranch?: string;
+    }
+  ) =>
+    request<GitHubConnectionView>(
+      '/api/v1/github/connections',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  verifyGitHubConnection: (token: string, connectionId: string) =>
+    request<GitHubConnectionView>(
+      `/api/v1/github/connections/${connectionId}/verify`,
+      { method: 'POST' },
+      token
+    ),
+
+  listGitHubDeliveries: (token: string, limit = 25) =>
+    request<GitHubWebhookDeliveryView[]>(`/api/v1/github/deliveries?limit=${limit}`, {}, token),
+
+  getDeploymentSummary: (token: string) =>
+    request<DeploymentSummaryView>('/api/v1/deployments/summary', {}, token),
+
+  listDeploymentPolicies: (token: string) =>
+    request<DeploymentPolicyView[]>('/api/v1/deployments/policies', {}, token),
+
+  upsertDeploymentPolicy: (
+    token: string,
+    body: {
+      name: string;
+      serviceId?: string | null;
+      warnRiskThreshold: number;
+      blockRiskThreshold: number;
+      requireRegressionExecution: boolean;
+      blockOnFailedExperiment: boolean;
+      warnOnMissingHistory: boolean;
+      warnOnIncompleteGithubPerms: boolean;
+      autoExecuteVerifiedScenarios: boolean;
+      maxExperimentsPerRelease: number;
+      enabled: boolean;
+    }
+  ) =>
+    request<DeploymentPolicyView>(
+      '/api/v1/deployments/policies',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  evaluateDeployment: (
+    token: string,
+    body: {
+      serviceId?: string | null;
+      repoFullName?: string;
+      prNumber?: number | null;
+      commitSha?: string;
+      releaseTag?: string;
+      eventSource?: string;
+      targetEnvironment?: string;
+      changedFiles: string[];
+      executionTargetBaseUrl?: string | null;
+    }
+  ) =>
+    request<DeploymentAssessmentView>(
+      '/api/v1/deployments/evaluate',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  listDeployments: (token: string, serviceId?: string, limit = 25) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (serviceId) qs.set('serviceId', serviceId);
+    return request<DeploymentAssessmentView[]>(`/api/v1/deployments?${qs.toString()}`, {}, token);
+  },
+
+  getDeployment: (token: string, assessmentId: string) =>
+    request<DeploymentAssessmentView>(`/api/v1/deployments/${assessmentId}`, {}, token),
 };
